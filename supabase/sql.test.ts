@@ -1,15 +1,11 @@
 // Runs supabase/schema.sql and supabase/seed.sql against an in-memory Postgres
 // (PGlite + pgcrypto), each twice, to prove they are re-runnable, then checks
 // the constraints and the seeded "stories".
-import { readFileSync } from "node:fs";
-
-import { PGlite } from "@electric-sql/pglite";
-import { pgcrypto } from "@electric-sql/pglite/contrib/pgcrypto";
+import type { PGlite } from "@electric-sql/pglite";
 import bcrypt from "bcryptjs";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-const schemaSql = readFileSync(new URL("./schema.sql", import.meta.url), "utf8");
-const seedSql = readFileSync(new URL("./seed.sql", import.meta.url), "utf8");
+import { createSupabaseLikeDb, schemaSql, seedSql } from "./test-db";
 
 let db: PGlite;
 
@@ -28,14 +24,7 @@ async function history(name: string) {
 }
 
 beforeAll(async () => {
-  db = new PGlite({ extensions: { pgcrypto } });
-  // Supabase provides the "extensions" schema and the Data API roles out of the box.
-  await db.exec(`
-    create schema if not exists extensions;
-    create role anon nologin;
-    create role authenticated nologin;
-    create role service_role nologin bypassrls;
-  `);
+  db = await createSupabaseLikeDb();
   await db.exec(schemaSql);
   await db.exec(schemaSql);
   await db.exec(seedSql);

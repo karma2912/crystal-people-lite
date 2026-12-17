@@ -101,3 +101,74 @@ export async function getRecentReviewsForAll(months: number): Promise<Review[]> 
     .overrideTypes<Review[], { merge: false }>();
   return unwrap(result, "load recent reviews");
 }
+
+/** Employees who report to `managerId`, ordered by name. */
+export async function getTeam(managerId: string): Promise<Person[]> {
+  const id = parseInput(uuidSchema, managerId, "manager id");
+  const result = await getSupabaseAdmin()
+    .from("people")
+    .select(PERSON_COLUMNS)
+    .eq("manager_id", id)
+    .eq("role", "employee")
+    .order("name")
+    .overrideTypes<Person[], { merge: false }>();
+  return unwrap(result, "load team");
+}
+
+/**
+ * Reviews for several employees between two months (inclusive), oldest first,
+ * in ONE query (no N+1).
+ */
+export async function getReviewsForEmployees(
+  employeeIds: string[],
+  range: { from: string; to: string },
+): Promise<Review[]> {
+  const ids = parseInput(z.array(uuidSchema).max(500), employeeIds, "employee ids");
+  const from = parseInput(reviewMonthSchema, range.from, "review month");
+  const to = parseInput(reviewMonthSchema, range.to, "review month");
+  if (ids.length === 0) return [];
+  const result = await getSupabaseAdmin()
+    .from("reviews")
+    .select(REVIEW_COLUMNS)
+    .in("employee_id", ids)
+    .gte("review_month", from)
+    .lte("review_month", to)
+    .order("review_month")
+    .overrideTypes<Review[], { merge: false }>();
+  return unwrap(result, "load team reviews");
+}
+
+export interface ReviewUpsert {
+  employee_id: string;
+  manager_id: string;
+  review_month: string;
+  output_quality: number;
+  attendance: number;
+  teamwork: number;
+  comment: string;
+}
+
+const reviewUpsertSchema = z.object({
+  employee_id: uuidSchema,
+  manager_id: uuidSchema,
+  review_month: reviewMonthSchema,
+  output_quality: z.number().int().min(1).max(5),
+  attendance: z.number().int().min(1).max(5),
+  teamwork: z.number().int().min(1).max(5),
+  comment: z.string().trim().min(10).max(2000),
+});
+
+/**
+ * Creates or updates the single review for (employee_id, review_month).
+ * Callers must have checked the manager's session and the editing rules first.
+ */
+export async function upsertReview(input: ReviewUpsert): Promise<Review> {
+  const row = parseInput(reviewUpsertSchema, input, "review");
+  const result = await getSupabaseAdmin()
+    .from("reviews")
+    .upsert(row, { onConflict: "employee_id,review_month" })
+    .select(REVIEW_COLUMNS)
+    .single()
+    .overrideTypes<Review, { merge: false }>();
+  return unwrap(result, "save the review");
+}

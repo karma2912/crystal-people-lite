@@ -16,7 +16,8 @@ Next.js 16 renamed `middleware.ts` to `proxy.ts`. Check `node_modules/next/dist/
 ## Layout
 
 - `src/app/(auth)/login`, `src/app/manager`, `src/app/employee`, `src/app/api`: routes
-- `src/lib/env.ts`: zod-validated server env (`getServerEnv()`); `supabase.ts`, `ai.ts`, `session.ts`, `insights.ts`: server-only; `validation.ts`: shared zod schemas; `utils.ts`: `cn`
+- `src/lib/env.ts`: zod-validated server env (`getServerEnv()`); `supabase.ts`, `ai.ts`, `session.ts`, `auth.ts`, `data.ts`, `team-overview.ts`: server-only; `insights.ts`: pure rule-based flags (no I/O); `month.ts`, `scores.ts`, `validation.ts`: shared helpers and zod schemas; `utils.ts`: `cn`
+- `src/app/actions/`: server actions (each calls `requireRole` itself)
 - `src/components/ui`: shadcn components
 - `supabase/schema.sql`, `supabase/seed.sql`: database; `scripts/`: one-off scripts; `docs/`: write-ups
 
