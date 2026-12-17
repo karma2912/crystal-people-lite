@@ -70,6 +70,13 @@ describe("translation prompts", () => {
     expect(contents).toContain("<source>\nAttendance 2/5. Ananya will check.\n</source>");
   });
 
+  it.each(["hi", "bn"] as const)("keeps Western digits and exact numbers in %s", (lang) => {
+    const { systemInstruction } = buildReviewTranslationMessages("Pick accuracy 99.6%, attendance 2/5.", lang);
+    expect(systemInstruction).toContain(
+      "Keep all digits as 0–9 (Western numerals) and keep numbers, scores and percentages exactly as in the original.",
+    );
+  });
+
   it("asks for Bengali script for bn", () => {
     expect(buildReviewTranslationMessages("ok", "bn").systemInstruction).toContain("Bengali in Bengali script");
   });
