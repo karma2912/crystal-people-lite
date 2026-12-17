@@ -3,19 +3,20 @@ import "server-only";
 import { z } from "zod";
 
 /**
- * Default Gemini model: current free-tier Flash model per the Gemini API docs
- * (https://ai.google.dev/gemini-api/docs/models). Override with GEMINI_MODEL.
+ * Default Gemini model: the current stable Flash-Lite model
+ * (https://ai.google.dev/gemini-api/docs/models/gemini-3.5-flash-lite). Fast, no
+ * thinking, good output for short rewrites, and a much larger free-tier daily
+ * quota than the Flash models. Override with GEMINI_MODEL.
  */
-export const DEFAULT_GEMINI_MODEL = "gemini-3.8-flash";
+export const DEFAULT_GEMINI_MODEL = "gemini-3.5-flash-lite";
 
 /**
- * Fallback when the primary model is rate-limited or unavailable: the current
- * stable Flash-Lite model, which has its own free-tier quota
- * (https://ai.google.dev/gemini-api/docs/models/gemini-3.5-flash-lite).
+ * Fallback when the primary model is rate-limited (429) or unavailable: a Flash
+ * model with its own separate free-tier quota. Override with GEMINI_FALLBACK_MODEL.
  */
-export const DEFAULT_GEMINI_FALLBACK_MODEL = "gemini-3.5-flash-lite";
+export const DEFAULT_GEMINI_FALLBACK_MODEL = "gemini-3.6-flash";
 
-/** Looks like a Gemini model id, e.g. "gemini-3.8-flash" or "models/gemini-3.8-flash". */
+/** Looks like a Gemini model id, e.g. "gemini-3.5-flash-lite" or "models/gemini-3.5-flash-lite". */
 const MODEL_ID = /^[A-Za-z0-9][A-Za-z0-9._/-]*$/;
 
 const serverEnvSchema = z.object({

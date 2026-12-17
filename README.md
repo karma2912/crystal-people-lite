@@ -39,3 +39,15 @@ Seed data only: **every user's PIN is `1234`**. Manager: Ananya Sen (Operations 
 ## Environment
 
 See `.env.example`. All variables are server-only and validated at startup by `src/lib/env.ts`.
+
+## AI Feedback Coach
+
+On the review form, the manager writes rough notes and clicks **Improve with AI**. Gemini (via `@google/genai`, server-side only) suggests a clearer comment plus 1–2 goals, and flags mismatches between the scores and the notes. The manager decides: nothing changes until they click **Use this**, and reviews written that way are marked **AI-assisted** for the employee.
+
+| Variable | Default | Notes |
+| --- | --- | --- |
+| `GEMINI_API_KEY` | none | Optional. Without it the coach shows "unavailable" and reviews still save. |
+| `GEMINI_MODEL` | `gemini-3.5-flash-lite` | Primary. Flash-Lite, thinking off: fast, and a much larger free-tier daily quota than Flash. |
+| `GEMINI_FALLBACK_MODEL` | `gemini-3.6-flash` | Used when the primary returns 429 (quota) or 503, or gives unusable output. Separate quota. |
+
+Each call times out after 25 s; 5xx errors and timeouts get one retry, a 429 goes straight to the fallback, and the whole request is capped at 55 s. If both models fail, the manager sees "AI suggestions are unavailable right now — you can still write and save the review." Logs contain metadata only (model, path, latency), never notes or output.

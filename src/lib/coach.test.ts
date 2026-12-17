@@ -13,8 +13,8 @@ vi.mock("@/lib/ai", () => ({
   getGeminiFallbackModel: () => "test-fallback",
 }));
 
-const PRIMARY = "gemini-primary-flash";
-const FALLBACK = "gemini-fallback-flash-lite";
+const PRIMARY = "gemini-primary-flash-lite";
+const FALLBACK = "gemini-fallback-flash";
 const NOTES = "good with forklift, SECRET-NOTES-MARKER";
 const context: CoachContext = {
   employee: { name: "Sanjay Yadav", designation: "Forklift Operator", department: null },
@@ -30,7 +30,7 @@ const suggestion = {
   quality_flags: ["Notes are too short to act on."],
 };
 
-type Reply = () => Promise<{ text?: string }>;
+type Reply = () => Promise<{ text?: string; usageMetadata?: { thoughtsTokenCount?: number } }>;
 const ok = (text = JSON.stringify(suggestion)): Reply => async () => ({ text });
 const status = (code: number): Reply => async () => {
   throw new ApiError({ message: `status ${code}`, status: code });
@@ -82,11 +82,17 @@ describe("runFeedbackCoach", () => {
     expect(config?.abortSignal).toBeInstanceOf(AbortSignal);
   });
 
-  it("keeps thinking low on Flash and off (no config) on Flash-Lite", async () => {
+  it("thinking is off (no config) on the Flash-Lite primary and LOW on the Flash fallback", async () => {
     const fake = fakeClient({ [PRIMARY]: [status(429)], [FALLBACK]: [ok()] });
     await run(fake.client);
-    expect(fake.calls[0].config?.thinkingConfig).toEqual({ thinkingLevel: "LOW" });
-    expect(fake.calls[1].config?.thinkingConfig).toBeUndefined();
+    expect(fake.calls[0].config?.thinkingConfig).toBeUndefined();
+    expect(fake.calls[1].config?.thinkingConfig).toEqual({ thinkingLevel: "LOW" });
+  });
+
+  it("logs how many thinking tokens the answering model used (metadata only)", async () => {
+    const fake = fakeClient({ [PRIMARY]: [async () => ({ text: JSON.stringify(suggestion), usageMetadata: { thoughtsTokenCount: 0 } })] });
+    await run(fake.client);
+    expect(lastLog()).toMatchObject({ ok: true, model: PRIMARY, thoughtTokens: 0 });
   });
 
   describe("fallback model", () => {

@@ -5,8 +5,7 @@ import { ApiError, ThinkingLevel, Type, type GenerateContentParameters, type Sch
 import { getGemini, getGeminiFallbackModel, getGeminiModel } from "@/lib/ai";
 import {
   AI_UNAVAILABLE_MESSAGE,
-  buildCoachPrompt,
-  COACH_SYSTEM_PROMPT,
+  buildCoachMessages,
   parseCoachOutput,
   type CoachContext,
   type CoachSuggestion,
@@ -16,7 +15,11 @@ export type CoachResult = { ok: true; suggestion: CoachSuggestion } | { ok: fals
 
 /** The part of the Gemini client we use: lets tests pass a fake. */
 export interface CoachClient {
-  models: { generateContent(params: GenerateContentParameters): Promise<{ text?: string | undefined }> };
+  models: {
+    generateContent(
+      params: GenerateContentParameters,
+    ): Promise<{ text?: string | undefined; usageMetadata?: { thoughtsTokenCount?: number } }>;
+  };
 }
 
 export interface CoachOptions {
@@ -48,9 +51,9 @@ const RESPONSE_SCHEMA: Schema = {
 };
 
 /**
- * A short rewrite needs little reasoning. Flash-Lite models think minimally by
- * default, so they get no thinking config; Flash models get LOW (the lowest level
- * gemini-3.8-flash accepts: MINIMAL is rejected with a 400).
+ * A short rewrite needs little reasoning. Flash-Lite models don't think by default,
+ * so they get no thinking config (thinking off). Flash models get LOW, the lowest
+ * level we have seen them accept (gemini-3.8-flash rejected MINIMAL with a 400).
  */
 function thinkingFor(model: string): GenerateContentParameters["config"] {
   return /flash-lite/i.test(model) ? {} : { thinkingConfig: { thinkingLevel: ThinkingLevel.LOW } };
@@ -80,7 +83,12 @@ function logOutcome(fields: Record<string, string | number | boolean | undefined
   console.info(JSON.stringify({ event: "ai.feedback_coach", ...fields }));
 }
 
-async function callOnce(client: CoachClient, model: string, prompt: string, timeoutMs: number): Promise<string | undefined> {
+async function callOnce(
+  client: CoachClient,
+  model: string,
+  messages: { systemInstruction: string; contents: string },
+  timeoutMs: number,
+): Promise<{ text: string | undefined; thoughtTokens: number }> {
   const controller = new AbortController();
   let timer: ReturnType<typeof setTimeout> | undefined;
   const timeout = new Promise<never>((_, reject) => {
@@ -93,9 +101,9 @@ async function callOnce(client: CoachClient, model: string, prompt: string, time
     const response = await Promise.race([
       client.models.generateContent({
         model,
-        contents: prompt,
+        contents: messages.contents,
         config: {
-          systemInstruction: COACH_SYSTEM_PROMPT,
+          systemInstruction: messages.systemInstruction,
           responseMimeType: "application/json",
           responseSchema: RESPONSE_SCHEMA,
           temperature: 0.4,
@@ -105,7 +113,7 @@ async function callOnce(client: CoachClient, model: string, prompt: string, time
       }),
       timeout,
     ]);
-    return response.text;
+    return { text: response.text, thoughtTokens: response.usageMetadata?.thoughtsTokenCount ?? 0 };
   } finally {
     clearTimeout(timer);
   }
@@ -141,7 +149,7 @@ export async function runFeedbackCoach(context: CoachContext, options: CoachOpti
     return { ok: false, error: AI_UNAVAILABLE_MESSAGE };
   }
 
-  const prompt = buildCoachPrompt(context);
+  const messages = buildCoachMessages(context);
   const path: string[] = [];
   let calls = 0;
 
@@ -154,8 +162,9 @@ export async function runFeedbackCoach(context: CoachContext, options: CoachOpti
       }
       calls += 1;
       let text: string | undefined;
+      let thoughtTokens = 0;
       try {
-        text = await callOnce(client, model, prompt, Math.min(timeoutMs, remaining));
+        ({ text, thoughtTokens } = await callOnce(client, model, messages, Math.min(timeoutMs, remaining)));
       } catch (error) {
         const { kind, label } = classify(error);
         path.push(`${model}:${label}`);
@@ -174,6 +183,7 @@ export async function runFeedbackCoach(context: CoachContext, options: CoachOpti
           fallbackUsed: model !== models[0],
           path: path.join(" > "),
           calls,
+          thoughtTokens,
           latencyMs: Date.now() - started,
         });
         return { ok: true, suggestion: parsed.suggestion };

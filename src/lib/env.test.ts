@@ -16,7 +16,12 @@ describe("parseServerEnv", () => {
     expect(env.GEMINI_MODEL).toBe(DEFAULT_GEMINI_MODEL);
   });
 
-  it("defaults GEMINI_FALLBACK_MODEL to a Flash-Lite model and accepts an override", () => {
+  it("defaults to Flash-Lite as primary and Flash as fallback", () => {
+    expect(DEFAULT_GEMINI_MODEL).toBe("gemini-3.5-flash-lite");
+    expect(DEFAULT_GEMINI_FALLBACK_MODEL).toBe("gemini-3.6-flash");
+  });
+
+  it("defaults GEMINI_FALLBACK_MODEL and accepts an override", () => {
     expect(parseServerEnv(valid).GEMINI_FALLBACK_MODEL).toBe(DEFAULT_GEMINI_FALLBACK_MODEL);
     expect(parseServerEnv({ ...valid, GEMINI_FALLBACK_MODEL: "gemini-3.1-flash-lite" }).GEMINI_FALLBACK_MODEL).toBe(
       "gemini-3.1-flash-lite",
@@ -37,7 +42,7 @@ describe("parseServerEnv", () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     expect(parseServerEnv({ ...valid, GEMINI_MODEL: "<placeholder text>" }).GEMINI_MODEL).toBe(DEFAULT_GEMINI_MODEL);
     expect(warn).toHaveBeenCalledWith(`GEMINI_MODEL is not a valid model id; using ${DEFAULT_GEMINI_MODEL} instead.`);
-    expect(parseServerEnv({ ...valid, GEMINI_MODEL: "models/gemini-3.8-flash" }).GEMINI_MODEL).toBe("models/gemini-3.8-flash");
+    expect(parseServerEnv({ ...valid, GEMINI_MODEL: "models/gemini-3.5-flash-lite" }).GEMINI_MODEL).toBe("models/gemini-3.5-flash-lite");
     warn.mockRestore();
   });
 
