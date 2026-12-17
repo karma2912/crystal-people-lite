@@ -10,8 +10,8 @@ import type { Person, Review, Role } from "@/lib/types";
 // Small typed query helpers. They do NOT check who is asking: callers must
 // check the session role first and, for employees, pass only the session user id.
 
-// pin_hash is deliberately left out: it is only ever read by the login flow.
-const PERSON_COLUMNS = "id, name, role, designation, department, manager_id, preferred_language, created_at";
+// pin_hash is deliberately left out: only verifyLogin (src/lib/auth.ts) reads it.
+export const PERSON_COLUMNS = "id, name, role, designation, department, manager_id, preferred_language, created_at";
 const REVIEW_COLUMNS =
   "id, employee_id, manager_id, review_month, output_quality, attendance, teamwork, overall, comment, " +
   "ai_assisted, employee_ack_at, employee_response, created_at, updated_at";
@@ -24,6 +24,8 @@ export class DataError extends Error {
   constructor(action: string, cause?: PostgrestError) {
     super(`Database error: could not ${action}.`, { cause });
     this.name = "DataError";
+    // Server log only: code + message (never request details or keys).
+    console.error(`[data] could not ${action}:`, cause ? `${cause.code ?? "?"} ${cause.message}` : "no data");
   }
 }
 

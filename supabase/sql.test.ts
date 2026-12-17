@@ -29,8 +29,13 @@ async function history(name: string) {
 
 beforeAll(async () => {
   db = new PGlite({ extensions: { pgcrypto } });
-  // Supabase provides the "extensions" schema out of the box.
-  await db.exec("create schema if not exists extensions;");
+  // Supabase provides the "extensions" schema and the Data API roles out of the box.
+  await db.exec(`
+    create schema if not exists extensions;
+    create role anon nologin;
+    create role authenticated nologin;
+    create role service_role nologin bypassrls;
+  `);
   await db.exec(schemaSql);
   await db.exec(schemaSql);
   await db.exec(seedSql);
@@ -178,6 +183,20 @@ describe("schema constraints", () => {
       )
       select (select updated_at from upd) > (select updated_at from target) as changed`);
     expect(r.changed).toBe(true);
+  });
+
+  it("grants service_role (secret key) access and gives anon/authenticated nothing", async () => {
+    const privileges = await rows<{ role: string; table: string; can_select: boolean; can_write: boolean }>(`
+      select r.role, t.table,
+             has_table_privilege(r.role, 'public.' || t.table, 'select') as can_select,
+             has_table_privilege(r.role, 'public.' || t.table, 'insert, update, delete') as can_write
+        from (values ('service_role'), ('anon'), ('authenticated')) as r(role)
+       cross join (values ('people'), ('reviews'), ('ai_summaries')) as t("table")`);
+    expect(privileges).toHaveLength(9);
+    const wrong = privileges.filter(
+      (p) => p.can_select !== (p.role === "service_role") || p.can_write !== (p.role === "service_role"),
+    );
+    expect(wrong).toEqual([]);
   });
 
   it("enables RLS on every table", async () => {

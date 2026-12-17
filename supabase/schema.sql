@@ -95,6 +95,17 @@ alter table public.people       enable row level security;
 alter table public.reviews      enable row level security;
 alter table public.ai_summaries enable row level security;
 
+-- ---------------------------------------------------------------------------
+-- Privileges for the Data API roles
+-- ---------------------------------------------------------------------------
+-- Newer Supabase projects no longer grant table access to the API roles
+-- automatically. The secret key (sb_secret_...) runs as service_role, so grant
+-- it exactly what the app needs. The public anon/publishable key's roles get
+-- nothing at all (RLS would block them anyway; this is a second lock).
+grant usage on schema public to service_role;
+grant select, insert, update, delete on public.people, public.reviews, public.ai_summaries to service_role;
+revoke all on public.people, public.reviews, public.ai_summaries from anon, authenticated;
+
 comment on table public.people is
   'Managers and employees. RLS on, no policies: only the server (secret key) can access.';
 comment on table public.reviews is
