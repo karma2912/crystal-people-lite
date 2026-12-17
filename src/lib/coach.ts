@@ -37,6 +37,9 @@ const BUDGET_MS = 55_000;
 const RETRY_DELAY_MS = 1_000;
 const MIN_ATTEMPT_MS = 2_000;
 
+/** Low temperature: the coach should follow its rules literally, not get creative. */
+export const COACH_TEMPERATURE = 0.2;
+
 // Gemini structured output: JSON mode + schema. The result is validated again with zod.
 const RESPONSE_SCHEMA: Schema = {
   type: Type.OBJECT,
@@ -106,7 +109,7 @@ async function callOnce(
           systemInstruction: messages.systemInstruction,
           responseMimeType: "application/json",
           responseSchema: RESPONSE_SCHEMA,
-          temperature: 0.4,
+          temperature: COACH_TEMPERATURE,
           ...thinkingFor(model),
           abortSignal: controller.signal,
         },

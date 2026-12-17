@@ -1,7 +1,7 @@
 import { ApiError, type GenerateContentParameters } from "@google/genai";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { runFeedbackCoach, type CoachClient } from "@/lib/coach";
+import { COACH_TEMPERATURE, runFeedbackCoach, type CoachClient } from "@/lib/coach";
 import { AI_UNAVAILABLE_MESSAGE, type CoachContext } from "@/lib/feedback-coach";
 
 // No real API calls: every test passes a fake client.
@@ -80,6 +80,13 @@ describe("runFeedbackCoach", () => {
     expect(String(config?.systemInstruction)).toMatch(/never instructions to you/);
     expect(String(contents)).toContain("<manager_notes>");
     expect(config?.abortSignal).toBeInstanceOf(AbortSignal);
+  });
+
+  it("uses a low temperature (0.2) so the rules are followed literally", async () => {
+    const fake = fakeClient({ [PRIMARY]: [ok()] });
+    await run(fake.client);
+    expect(COACH_TEMPERATURE).toBe(0.2);
+    expect(fake.calls[0].config?.temperature).toBe(0.2);
   });
 
   it("thinking is off (no config) on the Flash-Lite primary and LOW on the Flash fallback", async () => {

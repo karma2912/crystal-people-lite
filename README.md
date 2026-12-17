@@ -51,3 +51,8 @@ On the review form, the manager writes rough notes and clicks **Improve with AI*
 | `GEMINI_FALLBACK_MODEL` | `gemini-3.6-flash` | Used when the primary returns 429 (quota) or 503, or gives unusable output. Separate quota. |
 
 Each call times out after 25 s; 5xx errors and timeouts get one retry, a 429 goes straight to the fallback, and the whole request is capped at 55 s. If both models fail, the manager sees "AI suggestions are unavailable right now — you can still write and save the review." Logs contain metadata only (model, path, latency), never notes or output.
+
+### Known limitations
+
+- The small model occasionally adds a mild extra consistency warning, for example flagging a few errors next to a 3/5 even though the prompt says that isn't a mismatch. The temperature is kept low (0.2) to reduce this. The manager stays in control: warnings are advice, and they can ignore one and save.
+- Next step with more time: a small evaluation set of example notes (vague notes, Hinglish, personal details, clear contradictions, mild negatives with a 3) run on every prompt change, so prompt edits are measured rather than spot-checked.
