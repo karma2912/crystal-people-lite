@@ -42,6 +42,8 @@ create table if not exists public.reviews (
   ai_assisted       boolean not null default false,
   employee_ack_at   timestamptz,
   employee_response text check (length(employee_response) <= 500),
+  -- Cached translations of the comment, e.g. {"hi": "...", "bn": "..."}; reset when the comment is edited.
+  translations      jsonb not null default '{}'::jsonb,
   created_at        timestamptz not null default now(),
   updated_at        timestamptz not null default now(),
   -- One review per employee per month, enforced by the database.
@@ -51,14 +53,20 @@ create table if not exists public.reviews (
 create index if not exists reviews_employee_month_idx on public.reviews (employee_id, review_month desc);
 create index if not exists reviews_month_idx on public.reviews (review_month);
 
--- Keep updated_at current on every update.
+-- updated_at = when the manager's review content last changed. Translations and
+-- employee acknowledgements don't bump it (they would invalidate the growth-summary cache).
 create or replace function public.set_updated_at()
 returns trigger
 language plpgsql
 set search_path = ''
 as $$
 begin
-  new.updated_at := now();
+  if (new.review_month, new.output_quality, new.attendance, new.teamwork, new.comment, new.ai_assisted, new.manager_id)
+     is distinct from
+     (old.review_month, old.output_quality, old.attendance, old.teamwork, old.comment, old.ai_assisted, old.manager_id)
+  then
+    new.updated_at := now();
+  end if;
   return new;
 end;
 $$;
@@ -69,16 +77,18 @@ create trigger reviews_set_updated_at
   for each row execute function public.set_updated_at();
 
 -- ---------------------------------------------------------------------------
--- ai_summaries: cached Gemini coaching summary per employee
+-- ai_summaries: cached AI growth summary per employee
 -- ---------------------------------------------------------------------------
 create table if not exists public.ai_summaries (
-  employee_id      uuid primary key references public.people (id) on delete cascade,
-  summary          jsonb not null,
-  -- Number of reviews and newest review timestamp the summary was built from;
-  -- if either changes, the cached summary is stale and gets regenerated.
-  review_count     int not null,
-  latest_review_at timestamptz not null,
-  generated_at     timestamptz not null default now()
+  employee_id       uuid primary key references public.people (id) on delete cascade,
+  summary           jsonb not null,
+  -- Cache key: number of reviews and newest reviews.updated_at the summary was
+  -- built from. If either changes, the summary is stale and gets regenerated.
+  review_count      int not null,
+  source_updated_at timestamptz not null,
+  -- Cached translations of the summary, e.g. {"hi": {...}}; cleared on regeneration.
+  translations      jsonb not null default '{}'::jsonb,
+  generated_at      timestamptz not null default now()
 );
 
 -- ---------------------------------------------------------------------------
@@ -111,4 +121,4 @@ comment on table public.people is
 comment on table public.reviews is
   'Monthly reviews, unique per (employee_id, review_month). RLS on, no policies: only the server (secret key) can access.';
 comment on table public.ai_summaries is
-  'Cached AI coaching summaries per employee. RLS on, no policies: only the server (secret key) can access.';
+  'Cached AI growth summaries (and their translations) per employee. RLS on, no policies: only the server (secret key) can access.';

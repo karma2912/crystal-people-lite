@@ -5,12 +5,13 @@ import { Suspense } from "react";
 import { ScoreHistoryChart } from "@/components/score-history-chart";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
-import { getReviewsWithManager } from "@/lib/data";
+import { getPersonById, getReviewsWithManager } from "@/lib/data";
 import { summarizeReviews } from "@/lib/employee-summary";
 import { currentReviewMonth, formatMonth } from "@/lib/month";
 import { requireRole } from "@/lib/session";
 
 import { EmployeeTimeline } from "./_components/employee-timeline";
+import { GrowthSummaryCard } from "./_components/growth-summary";
 import { SummaryCards } from "./_components/summary-cards";
 
 export const metadata: Metadata = { title: "My timeline" };
@@ -26,7 +27,8 @@ export default function EmployeePage() {
 async function EmployeeDashboard() {
   const session = await requireRole("employee");
   // Always the session user's own reviews: never an id from the URL or a form.
-  const reviews = await getReviewsWithManager(session.userId);
+  const [reviews, person] = await Promise.all([getReviewsWithManager(session.userId), getPersonById(session.userId)]);
+  const preferredLanguage = person?.preferred_language ?? "en";
   const current = currentReviewMonth();
   const summary = summarizeReviews(reviews, current);
   const firstName = session.name.split(" ")[0];
@@ -38,8 +40,10 @@ async function EmployeeDashboard() {
         <p className="text-muted-foreground">Your monthly check-ins and your manager&apos;s feedback.</p>
       </header>
 
-      {/* Phase 6: Growth Summary */}
-      <div id="ai-growth-summary-slot" />
+      {/* Phase 6: Growth Summary, fetched client-side so the timeline renders at once. */}
+      <div id="ai-growth-summary-slot">
+        {reviews.length > 0 && <GrowthSummaryCard preferredLanguage={preferredLanguage} />}
+      </div>
 
       {reviews.length === 0 ? (
         <Card>
@@ -81,7 +85,7 @@ async function EmployeeDashboard() {
                   Newest first. Acknowledge each review to let your manager know you&apos;ve read it.
                 </p>
               </div>
-              <EmployeeTimeline reviews={reviews} />
+              <EmployeeTimeline reviews={reviews} preferredLanguage={preferredLanguage} />
             </section>
           </div>
         </>

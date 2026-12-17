@@ -3,12 +3,19 @@ import { AiAssistedBadge } from "@/components/ai-assisted-badge";
 import { ScoreBadge } from "@/components/score-badge";
 import { formatMonth } from "@/lib/month";
 import { DIMENSIONS, SCORE_LABELS } from "@/lib/scores";
-import type { ReviewWithManager } from "@/lib/types";
+import type { Person, ReviewWithManager } from "@/lib/types";
 
 import { AcknowledgeForm } from "./acknowledge-form";
+import { ReviewComment } from "./review-comment";
 
 /** Vertical timeline of the employee's own reviews, newest first. */
-export function EmployeeTimeline({ reviews }: { reviews: ReviewWithManager[] }) {
+export function EmployeeTimeline({
+  reviews,
+  preferredLanguage,
+}: {
+  reviews: ReviewWithManager[];
+  preferredLanguage: Person["preferred_language"];
+}) {
   return (
     <ol className="relative space-y-5 border-l border-border pl-5 sm:pl-6">
       {reviews.map((review) => {
@@ -54,7 +61,13 @@ export function EmployeeTimeline({ reviews }: { reviews: ReviewWithManager[] }) 
               </ul>
 
               <figure className="space-y-1.5">
-                <blockquote className="text-sm leading-relaxed break-words whitespace-pre-line">{review.comment}</blockquote>
+                {/* Keyed by updated_at: an edited comment never shows an old translation. */}
+                <ReviewComment
+                  key={review.updated_at}
+                  reviewId={review.id}
+                  comment={review.comment}
+                  preferredLanguage={preferredLanguage}
+                />
                 <figcaption className="text-xs text-muted-foreground">
                   {review.manager_name ?? "Your manager"} · reviewed on {formatDate(review.created_at)}
                 </figcaption>

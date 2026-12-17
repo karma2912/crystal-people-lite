@@ -7,6 +7,7 @@ import { pgcrypto } from "@electric-sql/pglite/contrib/pgcrypto";
 
 export const schemaSql = readFileSync(new URL("./schema.sql", import.meta.url), "utf8");
 export const seedSql = readFileSync(new URL("./seed.sql", import.meta.url), "utf8");
+export const migration002Sql = readFileSync(new URL("./migration_002.sql", import.meta.url), "utf8");
 
 export async function createSupabaseLikeDb(): Promise<PGlite> {
   const db = new PGlite({ extensions: { pgcrypto } });

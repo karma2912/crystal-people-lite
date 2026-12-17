@@ -39,13 +39,23 @@ export interface Review {
   updated_at: string;
 }
 
-/** A row of public.ai_summaries. `summary` is jsonb: validate with zod before use. */
+/** A row of public.ai_summaries. `summary` and `translations` are jsonb: validate with zod before use. */
 export interface AiSummary {
   employee_id: string;
   summary: unknown;
   review_count: number;
-  latest_review_at: string;
+  /** Newest reviews.updated_at the summary was built from (cache key, with review_count). */
+  source_updated_at: string;
+  translations: unknown;
   generated_at: string;
+}
+
+/** The fields the translate route needs from one of the employee's own reviews. */
+export interface ReviewText {
+  id: string;
+  comment: string;
+  translations: unknown;
+  updated_at: string;
 }
 
 /** A review plus the reviewing manager's name (for the employee timeline). */

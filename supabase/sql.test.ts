@@ -5,7 +5,7 @@ import type { PGlite } from "@electric-sql/pglite";
 import bcrypt from "bcryptjs";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import { createSupabaseLikeDb, schemaSql, seedSql } from "./test-db";
+import { createSupabaseLikeDb, migration002Sql, schemaSql, seedSql } from "./test-db";
 
 let db: PGlite;
 
@@ -27,6 +27,8 @@ beforeAll(async () => {
   db = await createSupabaseLikeDb();
   await db.exec(schemaSql);
   await db.exec(schemaSql);
+  await db.exec(migration002Sql); // no-op on a fresh schema, and re-runnable
+  await db.exec(migration002Sql);
   await db.exec(seedSql);
   await db.exec(seedSql);
 }, 60_000);
@@ -161,17 +163,39 @@ describe("schema constraints", () => {
     await expect(db.query(insert, ["2020-01-01", 3, "  ok       "])).rejects.toThrow(/check constraint/);
   });
 
-  it("bumps updated_at on update", async () => {
+  async function updatedAtChanges(set: string, name: string) {
     const [r] = await rows<{ changed: boolean }>(`
       with target as (
         select r.id, r.updated_at from public.reviews r
-          join public.people p on p.id = r.employee_id where p.name = 'Neha Agarwal' limit 1
+          join public.people p on p.id = r.employee_id where p.name = '${name}' order by r.review_month limit 1
       ), upd as (
-        update public.reviews set employee_ack_at = now() from target
+        update public.reviews set ${set} from target
          where reviews.id = target.id returning reviews.updated_at
       )
       select (select updated_at from upd) > (select updated_at from target) as changed`);
-    expect(r.changed).toBe(true);
+    return r.changed;
+  }
+
+  it("bumps updated_at when the manager's content changes", async () => {
+    expect(await updatedAtChanges("comment = comment || ' Edited.'", "Neha Agarwal")).toBe(true);
+    expect(await updatedAtChanges("teamwork = 6 - teamwork", "Moumita Sarkar")).toBe(true);
+  });
+
+  it("does not bump updated_at for translations or acknowledgements (keeps the summary cache valid)", async () => {
+    expect(await updatedAtChanges(`translations = '{"hi": "अनुवाद"}'`, "Priya Ghosh")).toBe(false);
+    expect(await updatedAtChanges("employee_ack_at = now(), employee_response = 'Noted.'", "Rahul Das")).toBe(false);
+  });
+
+  it("defaults translations to an empty object on reviews and summaries", async () => {
+    const columns = await rows<{ table_name: string; column_name: string; column_default: string; is_nullable: string }>(`
+      select table_name, column_name, column_default, is_nullable from information_schema.columns
+       where table_schema = 'public' and column_name in ('translations', 'source_updated_at', 'latest_review_at')
+       order by table_name, column_name`);
+    expect(columns).toEqual([
+      { table_name: "ai_summaries", column_name: "source_updated_at", column_default: null, is_nullable: "NO" },
+      { table_name: "ai_summaries", column_name: "translations", column_default: "'{}'::jsonb", is_nullable: "NO" },
+      { table_name: "reviews", column_name: "translations", column_default: "'{}'::jsonb", is_nullable: "NO" },
+    ]);
   });
 
   it("grants service_role (secret key) access and gives anon/authenticated nothing", async () => {
@@ -197,5 +221,65 @@ describe("schema constraints", () => {
       { relname: "people", relrowsecurity: true },
       { relname: "reviews", relrowsecurity: true },
     ]);
+  });
+});
+
+describe("migration_002 on a database created before it", () => {
+  let old: PGlite;
+
+  beforeAll(async () => {
+    old = await createSupabaseLikeDb();
+    await old.exec(schemaSql);
+    // Recreate the pre-migration shape: no translations, latest_review_at instead of
+    // source_updated_at, and the old "always bump" trigger.
+    await old.exec(`
+      alter table public.reviews drop column translations;
+      alter table public.ai_summaries drop column translations, drop column source_updated_at;
+      alter table public.ai_summaries add column latest_review_at timestamptz not null default now();
+      create or replace function public.set_updated_at() returns trigger language plpgsql as $$
+      begin new.updated_at := now(); return new; end; $$;
+    `);
+    await old.exec(seedSql);
+    await old.exec(`
+      insert into public.ai_summaries (employee_id, summary, review_count)
+      select id, '{"headline": "old"}', 6 from public.people where name = 'Sanjay Yadav'`);
+    await old.exec(migration002Sql);
+    await old.exec(migration002Sql); // idempotent
+  }, 60_000);
+
+  afterAll(async () => {
+    await old?.close();
+  });
+
+  it("adds the new columns and removes latest_review_at", async () => {
+    const columns = (
+      await old.query<{ column_name: string }>(`
+        select table_name || '.' || column_name as column_name from information_schema.columns
+         where table_schema = 'public' and table_name in ('reviews', 'ai_summaries')
+           and column_name in ('translations', 'source_updated_at', 'latest_review_at') order by 1`)
+    ).rows.map((r) => r.column_name);
+    expect(columns).toEqual(["ai_summaries.source_updated_at", "ai_summaries.translations", "reviews.translations"]);
+  });
+
+  it("existing reviews get empty translations, and stale cache rows are dropped", async () => {
+    const [counts] = (
+      await old.query<{ reviews: number; empty: number; summaries: number }>(`
+        select (select count(*)::int from public.reviews) as reviews,
+               (select count(*)::int from public.reviews where translations = '{}'::jsonb) as empty,
+               (select count(*)::int from public.ai_summaries) as summaries`)
+    ).rows;
+    expect(counts).toEqual({ reviews: 116, empty: 116, summaries: 0 });
+  });
+
+  it("installs the new trigger and keeps the grants", async () => {
+    const [r] = (
+      await old.query<{ bumped: boolean; can_write: boolean; anon: boolean }>(`
+        with t as (select id, updated_at from public.reviews limit 1),
+             u as (update public.reviews set translations = '{"bn": "x"}' from t where reviews.id = t.id returning reviews.updated_at)
+        select (select updated_at from u) > (select updated_at from t) as bumped,
+               has_table_privilege('service_role', 'public.ai_summaries', 'insert, update, delete') as can_write,
+               has_table_privilege('anon', 'public.reviews', 'select') as anon`)
+    ).rows;
+    expect(r).toEqual({ bumped: false, can_write: true, anon: false });
   });
 });
