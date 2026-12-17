@@ -36,7 +36,8 @@ Seed data only: **every user's PIN is `1234`**. Manager: Ananya Sen (Operations 
 | `npm run build` | Production build |
 | `npm run lint` | ESLint |
 | `npm run typecheck` | TypeScript (`tsc --noEmit`) |
-| `npm test` | Unit tests (Vitest) |
+| `npm test` | Unit tests (Vitest); never calls real APIs |
+| `npm run eval:coach` | Manual evaluation of the AI coach on 6 fixed cases: **real Gemini calls** (one per case), reads context from Supabase, writes nothing |
 
 ## Environment
 
@@ -61,7 +62,8 @@ Each call times out after 25 s; 5xx errors and timeouts get one retry, a 429 goe
 ### Known limitations
 
 - The small model occasionally adds a mild extra consistency warning, for example flagging a few errors next to a 3/5 even though the prompt says that isn't a mismatch. The temperature is kept low (0.2) to reduce this. The manager stays in control: warnings are advice, and they can ignore one and save.
-- Next step with more time: a small evaluation set of example notes (vague notes, Hinglish, personal details, clear contradictions, mild negatives with a 3) run on every prompt change, so prompt edits are measured rather than spot-checked.
+- The coach never judges the notes against the employee's job title: the supervisor knows the job better. The prompt says so, and a deterministic filter after the model answers drops any warning or flag that mentions the role or designation (the privacy flag is always kept).
+- `npm run eval:coach` runs a small evaluation set on every prompt change, so prompt edits are measured rather than spot-checked: an unmentioned low score, notes that match a low score, Hinglish, personal details, a clear contradiction and vague notes. Each case is sent once and checked with simple keyword rules (PASS/FAIL per check, then e.g. "5/6 passed"). With more time: more cases, several runs per case to measure variance, and checking that no warning is a false alarm.
 
 ## AI Growth Summary and Hindi/Bengali reading
 

@@ -6,6 +6,7 @@ import { AI_TEMPERATURE, generateStructured, type GeminiClient, type StructuredO
 import {
   AI_UNAVAILABLE_MESSAGE,
   buildCoachMessages,
+  dropRoleRemarks,
   parseCoachOutput,
   type CoachContext,
   type CoachSuggestion,
@@ -44,7 +45,7 @@ export async function runFeedbackCoach(context: CoachContext, options: CoachOpti
       responseSchema: COACH_RESPONSE_SCHEMA,
       parse: (text) => {
         const parsed = parseCoachOutput(text);
-        return parsed.ok ? { ok: true, value: parsed.suggestion } : parsed;
+        return parsed.ok ? { ok: true, value: dropRoleRemarks(parsed.suggestion, context.employee) } : parsed;
       },
     },
     options,

@@ -71,6 +71,24 @@ describe("runFeedbackCoach", () => {
     expect(lastLog()).toMatchObject({ ok: true, model: PRIMARY, fallbackUsed: false, calls: 1 });
   });
 
+  it("drops role remarks from the model's answer before returning it", async () => {
+    const withRole = {
+      ...suggestion,
+      consistency_warnings: ["Forklift work does not match the employee's role.", "Attendance is 1/5 but the notes don't mention attendance."],
+      quality_flags: ["Praise was left out because it is unusual for a Forklift Operator.", "Personal information was left out."],
+    };
+    const fake = fakeClient({ [PRIMARY]: [ok(JSON.stringify(withRole))] });
+    const result = await run(fake.client);
+    expect(result).toEqual({
+      ok: true,
+      suggestion: {
+        ...suggestion,
+        consistency_warnings: ["Attendance is 1/5 but the notes don't mention attendance."],
+        quality_flags: ["Personal information was left out."],
+      },
+    });
+  });
+
   it("asks for JSON with a response schema, the system prompt and an abort signal", async () => {
     const fake = fakeClient({ [PRIMARY]: [ok()] });
     await run(fake.client);

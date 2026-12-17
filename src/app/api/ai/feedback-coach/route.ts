@@ -3,11 +3,15 @@ import { z } from "zod";
 
 import { runFeedbackCoach } from "@/lib/coach";
 import { getPersonById, getReviewsForEmployee } from "@/lib/data";
-import { AI_UNAVAILABLE_MESSAGE, coachRequestSchema, type CoachSuggestion } from "@/lib/feedback-coach";
+import {
+  AI_UNAVAILABLE_MESSAGE,
+  buildCoachContext,
+  coachRequestSchema,
+  type CoachSuggestion,
+} from "@/lib/feedback-coach";
 import { currentReviewMonth } from "@/lib/month";
 import { getSession } from "@/lib/session";
 
-const HISTORY_SIZE = 3;
 
 // Room for one 25s call, one retry or fallback, and the 55s budget in coach.ts.
 export const maxDuration = 60;
@@ -55,22 +59,7 @@ export async function POST(request: Request) {
     if (!employee || employee.role !== "employee" || employee.manager_id !== session.userId) {
       return fail(404, "This person isn't on your team.");
     }
-    const history = (await getReviewsForEmployee(employee.id))
-      .filter((review) => review.review_month < input.month)
-      .slice(0, HISTORY_SIZE);
-    context = {
-      employee: { name: employee.name, designation: employee.designation, department: employee.department },
-      month: input.month,
-      scores: { output_quality: input.output_quality, attendance: input.attendance, teamwork: input.teamwork },
-      history: history.map(({ review_month, output_quality, attendance, teamwork, comment }) => ({
-        review_month,
-        output_quality,
-        attendance,
-        teamwork,
-        comment,
-      })),
-      notes: input.notes,
-    };
+    context = buildCoachContext(employee, await getReviewsForEmployee(employee.id), input);
   } catch (error) {
     console.error("feedback coach: could not load context:", error instanceof Error ? error.message : "unknown error");
     return fail(503, AI_UNAVAILABLE_MESSAGE);
