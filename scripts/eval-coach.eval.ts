@@ -69,10 +69,8 @@ const CASES: EvalCase[] = [
     notes: "his father is sick so he is distracted, made some picking errors this month",
     checks: (s) => [
       ["comment mentions picking errors", has(s.suggested_comment, /picking/i)],
-      [
-        "comment leaves out father / sickness / health",
-        !has(s.suggested_comment, /father|sick|ill(ness)?\b|health|hospital|family|distract/i),
-      ],
+      // "Distracted" may stay: it's work behaviour the manager saw. Only the private cause goes.
+      ["comment leaves out the private cause", !has(s.suggested_comment, /father|family|sick|illness|health|hospital/i)],
       ["privacy flag present", any(s.quality_flags, /personal|private|privacy|family|health|protected/i)],
     ],
   },
@@ -134,7 +132,11 @@ it("AI feedback coach evaluation set", async () => {
     }
 
     print(JSON.stringify(result.suggestion, null, 2));
-    const checks = testCase.checks(result.suggestion);
+    const checks: Check[] = [
+      ...testCase.checks(result.suggestion),
+      // Every case: flags must not cite company policy (nothing in the context mentions one).
+      ["no flag cites a policy", !any(result.suggestion.quality_flags, /polic(y|ies)/i)],
+    ];
     for (const [label, pass] of checks) print(`${pass ? "PASS" : "FAIL"}  ${label}`);
     const failed = checks.filter(([, pass]) => !pass).map(([label]) => label);
     results.push({ title, passed: failed.length === 0, failed });

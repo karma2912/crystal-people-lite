@@ -220,6 +220,10 @@ describe("buildCoachMessages: consistency rules", () => {
     );
   });
 
+  it("never cites policies, rules or records that aren't in the context", () => {
+    expect(systemInstruction).toContain("10. Never cite company policies, rules or records that aren't in the context.");
+  });
+
   it("only warns on an unmentioned 1–2 or notes that say the opposite of a score", () => {
     expect(systemInstruction).toContain("A warning is allowed ONLY in these two cases:");
     expect(systemInstruction).toContain(
