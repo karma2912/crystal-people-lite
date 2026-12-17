@@ -30,3 +30,15 @@ export const reviewFormSchema = z.object({
 });
 
 export type ReviewFormInput = z.infer<typeof reviewFormSchema>;
+
+export const RESPONSE_MAX = 500;
+
+/** Employee acknowledgement of a review. The response is optional; blank means none. */
+export const acknowledgeFormSchema = z.object({
+  reviewId: z.uuid({ error: "This review link is not valid." }),
+  response: z
+    .string()
+    .trim()
+    .max(RESPONSE_MAX, { error: `Keep your response to ${RESPONSE_MAX} characters or fewer.` })
+    .transform((value) => (value === "" ? null : value)),
+});

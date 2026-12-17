@@ -47,3 +47,8 @@ export interface AiSummary {
   latest_review_at: string;
   generated_at: string;
 }
+
+/** A review plus the reviewing manager's name (for the employee timeline). */
+export interface ReviewWithManager extends Review {
+  manager_name: string | null;
+}

@@ -1,14 +1,7 @@
-import { CheckCheckIcon } from "lucide-react";
-
+import { Acknowledgement } from "@/components/acknowledgement";
 import { ScoreBadge } from "@/components/score-badge";
 import { DIMENSIONS, SCORE_LABELS } from "@/lib/scores";
 import type { Review } from "@/lib/types";
-
-const dateFormat = new Intl.DateTimeFormat("en-IN", { day: "numeric", month: "short", year: "numeric", timeZone: "Asia/Kolkata" });
-
-export function formatDate(iso: string): string {
-  return dateFormat.format(new Date(iso));
-}
 
 /** Read-only view of one saved review. */
 export function ReviewDetails({ review }: { review: Review }) {
@@ -35,19 +28,6 @@ export function ReviewDetails({ review }: { review: Review }) {
         <blockquote className="text-sm leading-relaxed whitespace-pre-line">{review.comment}</blockquote>
       </figure>
       <Acknowledgement review={review} />
-    </div>
-  );
-}
-
-export function Acknowledgement({ review }: { review: Pick<Review, "employee_ack_at" | "employee_response"> }) {
-  if (!review.employee_ack_at) return null;
-  return (
-    <div className="space-y-1 rounded-lg bg-emerald-50 p-3 text-sm text-emerald-900">
-      <p className="flex items-center gap-1.5 font-medium">
-        <CheckCheckIcon aria-hidden className="size-4" />
-        Acknowledged on {formatDate(review.employee_ack_at)}
-      </p>
-      {review.employee_response && <p className="italic">&ldquo;{review.employee_response}&rdquo;</p>}
     </div>
   );
 }

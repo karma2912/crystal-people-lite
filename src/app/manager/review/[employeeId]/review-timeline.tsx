@@ -1,12 +1,11 @@
 import Link from "next/link";
 
+import { Acknowledgement } from "@/components/acknowledgement";
 import { ScoreBadge } from "@/components/score-badge";
 import { formatMonth } from "@/lib/month";
 import { DIMENSIONS } from "@/lib/scores";
 import type { Review } from "@/lib/types";
 import { cn } from "@/lib/utils";
-
-import { Acknowledgement } from "./review-details";
 
 /** Compact list of reviews, newest first. Doubles as the table view for the chart. */
 export function ReviewTimeline({

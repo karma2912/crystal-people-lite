@@ -5,7 +5,7 @@ import { z } from "zod";
 
 import { currentReviewMonth, reviewMonthSchema, shiftMonth } from "@/lib/month";
 import { getSupabaseAdmin } from "@/lib/supabase";
-import type { Person, Review, Role } from "@/lib/types";
+import type { Person, Review, ReviewWithManager, Role } from "@/lib/types";
 
 // Small typed query helpers. They do NOT check who is asking: callers must
 // check the session role first and, for employees, pass only the session user id.
@@ -171,4 +171,66 @@ export async function upsertReview(input: ReviewUpsert): Promise<Review> {
     .single()
     .overrideTypes<Review, { merge: false }>();
   return unwrap(result, "save the review");
+}
+
+/**
+ * One employee's reviews with the reviewing manager's name, newest month first,
+ * in one query. Pass ONLY the session user's id for employee pages.
+ */
+export async function getReviewsWithManager(employeeId: string): Promise<ReviewWithManager[]> {
+  const id = parseInput(uuidSchema, employeeId, "employee id");
+  const result = await getSupabaseAdmin()
+    .from("reviews")
+    .select(`${REVIEW_COLUMNS}, manager:people!reviews_manager_id_fkey(name)`)
+    .eq("employee_id", id)
+    .order("review_month", { ascending: false })
+    .overrideTypes<Array<Review & { manager: { name: string } | null }>, { merge: false }>();
+  return unwrap(result, "load your reviews").map(({ manager, ...review }) => ({
+    ...review,
+    manager_name: manager?.name ?? null,
+  }));
+}
+
+export type AcknowledgeResult = "acknowledged" | "not_found" | "already_acknowledged";
+
+const acknowledgeSchema = z.object({
+  reviewId: uuidSchema,
+  employeeId: uuidSchema,
+  response: z.string().trim().max(500).nullable(),
+});
+
+/**
+ * Marks a review as acknowledged by its employee, once. The update itself is
+ * scoped to (id, employee_id = the session user) and only matches while
+ * employee_ack_at is still null, so another person's review is never touched
+ * and a double submit can't overwrite the first acknowledgement.
+ */
+export async function acknowledgeReview(input: {
+  reviewId: string;
+  employeeId: string;
+  response: string | null;
+}): Promise<AcknowledgeResult> {
+  const { reviewId, employeeId, response } = parseInput(acknowledgeSchema, input, "acknowledgement");
+  const supabase = getSupabaseAdmin();
+
+  const updated = await supabase
+    .from("reviews")
+    .update({ employee_ack_at: new Date().toISOString(), employee_response: response || null })
+    .eq("id", reviewId)
+    .eq("employee_id", employeeId)
+    .is("employee_ack_at", null)
+    .select("id")
+    .maybeSingle();
+  if (updated.error) throw new DataError("acknowledge the review", updated.error);
+  if (updated.data) return "acknowledged";
+
+  // Nothing updated: either it isn't this employee's review, or it was already acknowledged.
+  const existing = await supabase
+    .from("reviews")
+    .select("id")
+    .eq("id", reviewId)
+    .eq("employee_id", employeeId)
+    .maybeSingle();
+  if (existing.error) throw new DataError("acknowledge the review", existing.error);
+  return existing.data ? "already_acknowledged" : "not_found";
 }

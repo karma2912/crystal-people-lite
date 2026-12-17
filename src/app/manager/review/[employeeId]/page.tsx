@@ -4,6 +4,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
 
+import { ScoreHistoryChart } from "@/components/score-history-chart";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -12,7 +13,6 @@ import { currentReviewMonth, formatMonth, parseMonthParam, previousMonth, shiftM
 import { REVIEW_LOCKED_MESSAGE } from "@/lib/scores";
 import { requireRole } from "@/lib/session";
 
-import { HistoryChart } from "./history-chart";
 import { ReviewDetails } from "./review-details";
 import { ReviewForm } from "./review-form";
 import { ReviewTimeline } from "./review-timeline";
@@ -139,7 +139,7 @@ async function ReviewContent({ params, searchParams }: Props) {
                   No reviews yet. The chart appears after the first review.
                 </p>
               ) : (
-                <HistoryChart
+                <ScoreHistoryChart
                   points={[...reviews].reverse().map((r) => ({
                     month: formatMonth(r.review_month),
                     output_quality: r.output_quality,
