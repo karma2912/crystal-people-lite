@@ -1,0 +1,2 @@
+-- Crystal People (Lite): seed data (1 manager + 20 employees, sample reviews).
+-- Added in Phase 2.

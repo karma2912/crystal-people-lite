@@ -1,0 +1,2 @@
+-- Crystal People (Lite): database schema.
+-- Tables (employees, reviews) are defined in Phase 2.
