@@ -1,4 +1,5 @@
 import { Acknowledgement } from "@/components/acknowledgement";
+import { AiAssistedBadge } from "@/components/ai-assisted-badge";
 import { ScoreBadge } from "@/components/score-badge";
 import { DIMENSIONS, SCORE_LABELS } from "@/lib/scores";
 import type { Review } from "@/lib/types";
@@ -10,6 +11,7 @@ export function ReviewDetails({ review }: { review: Review }) {
       <div className="flex items-center gap-2 text-sm">
         <span className="text-muted-foreground">Overall</span>
         <ScoreBadge overall={review.overall} />
+        {review.ai_assisted && <AiAssistedBadge audience="manager" />}
       </div>
       <dl className="grid gap-2 sm:grid-cols-3">
         {DIMENSIONS.map(({ key, label }) => (

@@ -8,6 +8,16 @@ import { z } from "zod";
  */
 export const DEFAULT_GEMINI_MODEL = "gemini-3.8-flash";
 
+/**
+ * Fallback when the primary model is rate-limited or unavailable: the current
+ * stable Flash-Lite model, which has its own free-tier quota
+ * (https://ai.google.dev/gemini-api/docs/models/gemini-3.5-flash-lite).
+ */
+export const DEFAULT_GEMINI_FALLBACK_MODEL = "gemini-3.5-flash-lite";
+
+/** Looks like a Gemini model id, e.g. "gemini-3.8-flash" or "models/gemini-3.8-flash". */
+const MODEL_ID = /^[A-Za-z0-9][A-Za-z0-9._/-]*$/;
+
 const serverEnvSchema = z.object({
   SUPABASE_URL: z
     .url({ protocol: /^https?$/ })
@@ -21,8 +31,17 @@ const serverEnvSchema = z.object({
   SESSION_SECRET: z
     .string()
     .min(32, { message: "must be at least 32 characters (e.g. `openssl rand -base64 32`)" }),
-  GEMINI_API_KEY: z.string().min(1),
-  GEMINI_MODEL: z.string().min(1).default(DEFAULT_GEMINI_MODEL),
+  // Optional: without it the AI Feedback Coach reports itself unavailable and
+  // everything else (including saving reviews) keeps working.
+  GEMINI_API_KEY: z.string().min(1).optional(),
+  // A value that isn't a model id (e.g. a leftover placeholder) falls back to the
+  // default with a warning, rather than breaking AI calls or the whole app.
+  GEMINI_MODEL: z.string().regex(MODEL_ID).catch(DEFAULT_GEMINI_MODEL).default(DEFAULT_GEMINI_MODEL),
+  GEMINI_FALLBACK_MODEL: z
+    .string()
+    .regex(MODEL_ID)
+    .catch(DEFAULT_GEMINI_FALLBACK_MODEL)
+    .default(DEFAULT_GEMINI_FALLBACK_MODEL),
 });
 
 export type ServerEnv = z.infer<typeof serverEnvSchema>;
@@ -36,6 +55,16 @@ export function parseServerEnv(source: Record<string, string | undefined>): Serv
   const cleaned = Object.fromEntries(
     Object.entries(source).map(([key, value]) => [key, value === "" ? undefined : value]),
   );
+
+  for (const [name, fallback] of [
+    ["GEMINI_MODEL", DEFAULT_GEMINI_MODEL],
+    ["GEMINI_FALLBACK_MODEL", DEFAULT_GEMINI_FALLBACK_MODEL],
+  ] as const) {
+    const value = cleaned[name];
+    if (value !== undefined && !MODEL_ID.test(value)) {
+      console.warn(`${name} is not a valid model id; using ${fallback} instead.`);
+    }
+  }
 
   const result = serverEnvSchema.safeParse(cleaned);
   if (result.success) return result.data;

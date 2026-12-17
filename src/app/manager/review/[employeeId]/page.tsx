@@ -96,6 +96,7 @@ async function ReviewContent({ params, searchParams }: Props) {
                         attendance: review.attendance,
                         teamwork: review.teamwork,
                         comment: review.comment,
+                        ai_assisted: review.ai_assisted,
                       }
                     : null
                 }

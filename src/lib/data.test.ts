@@ -6,7 +6,7 @@ const calls: Array<[string, unknown[]]> = [];
 let result: { data: unknown; error: unknown } = { data: [], error: null };
 
 const builder: Record<string, unknown> = {};
-for (const method of ["from", "select", "eq", "gte", "order", "maybeSingle", "overrideTypes"]) {
+for (const method of ["from", "select", "eq", "gte", "order", "maybeSingle", "single", "upsert", "overrideTypes"]) {
   builder[method] = (...args: unknown[]) => {
     calls.push([method, args]);
     return builder;
@@ -48,6 +48,25 @@ describe("data layer", () => {
   it("returns null for a malformed person id without querying", async () => {
     expect(await data.getPersonById("not-a-uuid")).toBeNull();
     expect(calls).toHaveLength(0);
+  });
+
+  it("only sends ai_assisted when true, so an AI-assisted review stays marked after edits", async () => {
+    const review = {
+      employee_id: EMPLOYEE_ID,
+      manager_id: "11111111-1111-4111-8111-111111111111",
+      review_month: "2026-12-01",
+      output_quality: 3,
+      attendance: 1,
+      teamwork: 3,
+      comment: "Steady forklift work this month.",
+    };
+    result = { data: {}, error: null };
+    await data.upsertReview({ ...review, ai_assisted: false });
+    await data.upsertReview({ ...review, ai_assisted: true });
+    const payloads = calls.filter(([method]) => method === "upsert").map(([, args]) => args[0] as Record<string, unknown>);
+    expect(payloads[0]).not.toHaveProperty("ai_assisted");
+    expect(payloads[1]).toMatchObject({ ai_assisted: true });
+    expect(calls).toContainEqual(["upsert", [payloads[1], { onConflict: "employee_id,review_month" }]]);
   });
 
   it("wraps Supabase errors in a clean DataError", async () => {

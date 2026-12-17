@@ -1,6 +1,5 @@
-import { SparklesIcon } from "lucide-react";
-
 import { Acknowledgement, formatDate } from "@/components/acknowledgement";
+import { AiAssistedBadge } from "@/components/ai-assisted-badge";
 import { ScoreBadge } from "@/components/score-badge";
 import { formatMonth } from "@/lib/month";
 import { DIMENSIONS, SCORE_LABELS } from "@/lib/scores";
@@ -31,14 +30,7 @@ export function EmployeeTimeline({ reviews }: { reviews: ReviewWithManager[] }) 
                 <span className="flex items-center gap-1.5 text-sm text-muted-foreground">
                   Overall <ScoreBadge overall={review.overall} />
                 </span>
-                {review.ai_assisted && (
-                  <span
-                    className="inline-flex items-center gap-1 rounded-full border border-violet-200 bg-violet-50 px-2 py-0.5 text-xs font-medium text-violet-800"
-                    title="Your manager used the AI feedback coach to help word this comment."
-                  >
-                    <SparklesIcon aria-hidden className="size-3" /> AI-assisted
-                  </span>
-                )}
+                {review.ai_assisted && <AiAssistedBadge audience="employee" />}
               </header>
 
               <ul className="space-y-2.5">

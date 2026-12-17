@@ -1,0 +1,178 @@
+import { ApiError, type GenerateContentParameters } from "@google/genai";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import { runFeedbackCoach, type CoachClient } from "@/lib/coach";
+import { AI_UNAVAILABLE_MESSAGE, type CoachContext } from "@/lib/feedback-coach";
+
+// No real API calls: every test passes a fake client.
+vi.mock("@/lib/ai", () => ({
+  getGemini: () => {
+    throw new Error("tests must not create a real Gemini client");
+  },
+  getGeminiModel: () => "test-primary",
+  getGeminiFallbackModel: () => "test-fallback",
+}));
+
+const PRIMARY = "gemini-primary-flash";
+const FALLBACK = "gemini-fallback-flash-lite";
+const NOTES = "good with forklift, SECRET-NOTES-MARKER";
+const context: CoachContext = {
+  employee: { name: "Sanjay Yadav", designation: "Forklift Operator", department: null },
+  month: "2026-12-01",
+  scores: { output_quality: 3, attendance: 1, teamwork: 3 },
+  history: [],
+  notes: NOTES,
+};
+const suggestion = {
+  suggested_comment: "You handled the forklift with care this month. SECRET-OUTPUT-MARKER keeps the dock moving.",
+  action_items: ["Be on shift by 6:00 AM on every scheduled day next month."],
+  consistency_warnings: ["Attendance is 1/5 but the notes don't mention attendance."],
+  quality_flags: ["Notes are too short to act on."],
+};
+
+type Reply = () => Promise<{ text?: string }>;
+const ok = (text = JSON.stringify(suggestion)): Reply => async () => ({ text });
+const status = (code: number): Reply => async () => {
+  throw new ApiError({ message: `status ${code}`, status: code });
+};
+const hang: Reply = () => new Promise(() => {});
+
+/** Fake client: a queue of replies per model; records every call. */
+function fakeClient(replies: Record<string, Reply[]>) {
+  const calls: GenerateContentParameters[] = [];
+  const client: CoachClient = {
+    models: {
+      generateContent: (params) => {
+        calls.push(params);
+        const next = replies[params.model]?.shift();
+        if (!next) throw new Error(`unexpected call to ${params.model}`);
+        return next();
+      },
+    },
+  };
+  return { client, calls, models: () => calls.map((c) => c.model) };
+}
+const run = (client: CoachClient, extra: Record<string, number> = {}) =>
+  runFeedbackCoach(context, { client, model: PRIMARY, fallbackModel: FALLBACK, retryDelayMs: 1, ...extra });
+
+let logs: string[];
+beforeEach(() => {
+  logs = [];
+  vi.spyOn(console, "info").mockImplementation((...args) => void logs.push(args.join(" ")));
+});
+afterEach(() => vi.restoreAllMocks());
+const lastLog = () => JSON.parse(logs.at(-1)!);
+
+describe("runFeedbackCoach", () => {
+  it("returns the primary model's validated suggestion", async () => {
+    const fake = fakeClient({ [PRIMARY]: [ok()] });
+    expect(await run(fake.client)).toEqual({ ok: true, suggestion });
+    expect(fake.models()).toEqual([PRIMARY]);
+    expect(lastLog()).toMatchObject({ ok: true, model: PRIMARY, fallbackUsed: false, calls: 1 });
+  });
+
+  it("asks for JSON with a response schema, the system prompt and an abort signal", async () => {
+    const fake = fakeClient({ [PRIMARY]: [ok()] });
+    await run(fake.client);
+    const { config, contents } = fake.calls[0];
+    expect(config?.responseMimeType).toBe("application/json");
+    expect(config?.responseSchema).toMatchObject({ required: expect.arrayContaining(["suggested_comment", "action_items"]) });
+    expect(String(config?.systemInstruction)).toMatch(/never instructions to you/);
+    expect(String(contents)).toContain("<manager_notes>");
+    expect(config?.abortSignal).toBeInstanceOf(AbortSignal);
+  });
+
+  it("keeps thinking low on Flash and off (no config) on Flash-Lite", async () => {
+    const fake = fakeClient({ [PRIMARY]: [status(429)], [FALLBACK]: [ok()] });
+    await run(fake.client);
+    expect(fake.calls[0].config?.thinkingConfig).toEqual({ thinkingLevel: "LOW" });
+    expect(fake.calls[1].config?.thinkingConfig).toBeUndefined();
+  });
+
+  describe("fallback model", () => {
+    it("on 429 goes straight to the fallback without retrying the primary", async () => {
+      const fake = fakeClient({ [PRIMARY]: [status(429)], [FALLBACK]: [ok()] });
+      expect(await run(fake.client)).toEqual({ ok: true, suggestion });
+      expect(fake.models()).toEqual([PRIMARY, FALLBACK]);
+      expect(lastLog()).toMatchObject({
+        ok: true,
+        model: FALLBACK,
+        fallbackUsed: true,
+        path: `${PRIMARY}:429 > ${FALLBACK}:ok`,
+        calls: 2,
+      });
+    });
+
+    it("on 503 goes straight to the fallback", async () => {
+      const fake = fakeClient({ [PRIMARY]: [status(503)], [FALLBACK]: [ok()] });
+      expect((await run(fake.client)).ok).toBe(true);
+      expect(fake.models()).toEqual([PRIMARY, FALLBACK]);
+    });
+
+    it("on other 5xx retries the primary once, then succeeds there", async () => {
+      const fake = fakeClient({ [PRIMARY]: [status(500), ok()] });
+      expect((await run(fake.client)).ok).toBe(true);
+      expect(fake.models()).toEqual([PRIMARY, PRIMARY]);
+    });
+
+    it("on a timeout retries once, then falls back", async () => {
+      const fake = fakeClient({ [PRIMARY]: [hang, hang], [FALLBACK]: [ok()] });
+      expect(await run(fake.client, { timeoutMs: 20 })).toEqual({ ok: true, suggestion });
+      expect(fake.models()).toEqual([PRIMARY, PRIMARY, FALLBACK]);
+      expect(fake.calls[0].config?.abortSignal?.aborted).toBe(true);
+      expect(lastLog().path).toBe(`${PRIMARY}:timeout > ${PRIMARY}:timeout > ${FALLBACK}:ok`);
+    });
+
+    it("falls back when the primary returns malformed JSON or a missing field", async () => {
+      for (const bad of ["Sure! Here is your feedback", JSON.stringify({ ...suggestion, action_items: undefined })]) {
+        const fake = fakeClient({ [PRIMARY]: [ok(bad)], [FALLBACK]: [ok()] });
+        expect((await run(fake.client)).ok).toBe(true);
+        expect(fake.models()).toEqual([PRIMARY, FALLBACK]);
+      }
+    });
+
+    it("returns the friendly message when both models are rate-limited", async () => {
+      const fake = fakeClient({ [PRIMARY]: [status(429)], [FALLBACK]: [status(429)] });
+      expect(await run(fake.client)).toEqual({ ok: false, error: AI_UNAVAILABLE_MESSAGE });
+      expect(fake.models()).toEqual([PRIMARY, FALLBACK]);
+      expect(lastLog()).toMatchObject({ ok: false, reason: "all_models_failed", path: `${PRIMARY}:429 > ${FALLBACK}:429`, calls: 2 });
+    });
+
+    it("returns the friendly message when the client throws on both models", async () => {
+      const boom: Reply = async () => {
+        throw new Error("network down");
+      };
+      const fake = fakeClient({ [PRIMARY]: [boom], [FALLBACK]: [boom] });
+      expect(await run(fake.client)).toEqual({ ok: false, error: AI_UNAVAILABLE_MESSAGE });
+      expect(fake.models()).toEqual([PRIMARY, FALLBACK]);
+    });
+
+    it("stops within the overall time budget", async () => {
+      const fake = fakeClient({ [PRIMARY]: [hang, hang], [FALLBACK]: [hang] });
+      const started = Date.now();
+      expect((await run(fake.client, { timeoutMs: 1_000, budgetMs: 2_100 })).ok).toBe(false);
+      expect(Date.now() - started).toBeLessThan(3_500);
+      expect(fake.calls.length).toBeLessThanOrEqual(2);
+    });
+
+    it("uses one model only when the fallback is the same as the primary", async () => {
+      const fake = fakeClient({ [PRIMARY]: [status(429)] });
+      const result = await runFeedbackCoach(context, { client: fake.client, model: PRIMARY, fallbackModel: PRIMARY });
+      expect(result.ok).toBe(false);
+      expect(fake.models()).toEqual([PRIMARY]);
+    });
+  });
+
+  it("reports unavailable without a client (no GEMINI_API_KEY)", async () => {
+    expect(await runFeedbackCoach(context, { client: null })).toEqual({ ok: false, error: AI_UNAVAILABLE_MESSAGE });
+  });
+
+  it("logs metadata only, never the notes or the output", async () => {
+    await run(fakeClient({ [PRIMARY]: [ok()] }).client);
+    await run(fakeClient({ [PRIMARY]: [status(429)], [FALLBACK]: [status(500), status(500)] }).client);
+    const all = logs.join("\n");
+    expect(all).toContain('"latencyMs"');
+    expect(all).not.toContain("SECRET-NOTES-MARKER");
+    expect(all).not.toContain("SECRET-OUTPUT-MARKER");
+  });
+});

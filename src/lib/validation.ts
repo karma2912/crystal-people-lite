@@ -27,6 +27,11 @@ export const reviewFormSchema = z.object({
     .trim()
     .min(COMMENT_MIN, { error: `Write a comment of at least ${COMMENT_MIN} characters.` })
     .max(COMMENT_MAX, { error: `Keep the comment under ${COMMENT_MAX} characters.` }),
+  /** Hidden field set by the AI coach panel: exactly "true" or "false". */
+  ai_assisted: z
+    .enum(["true", "false"], { error: "Invalid AI-assisted flag." })
+    .default("false")
+    .transform((value) => value === "true"),
 });
 
 export type ReviewFormInput = z.infer<typeof reviewFormSchema>;

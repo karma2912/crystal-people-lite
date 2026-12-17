@@ -33,12 +33,16 @@ export async function saveReview(_previous: SaveReviewState, formData: FormData)
     attendance: formData.get("attendance") ?? undefined,
     teamwork: formData.get("teamwork") ?? undefined,
     comment: formData.get("comment"),
+    ai_assisted: formData.get("ai_assisted") ?? undefined,
   });
   if (!parsed.success) {
     const { fieldErrors } = z.flattenError(parsed.error);
     return {
       status: "error",
-      message: fieldErrors.employeeId || fieldErrors.month ? "This review link is not valid." : "Please fix the highlighted fields.",
+      message:
+        fieldErrors.employeeId || fieldErrors.month || fieldErrors.ai_assisted
+          ? "This review link is not valid."
+          : "Please fix the highlighted fields.",
       fieldErrors: {
         output_quality: fieldErrors.output_quality?.[0],
         attendance: fieldErrors.attendance?.[0],
@@ -72,6 +76,7 @@ export async function saveReview(_previous: SaveReviewState, formData: FormData)
       attendance: input.attendance,
       teamwork: input.teamwork,
       comment: input.comment,
+      ai_assisted: input.ai_assisted,
     });
 
     revalidatePath("/manager", "layout");

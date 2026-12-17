@@ -146,6 +146,8 @@ export interface ReviewUpsert {
   attendance: number;
   teamwork: number;
   comment: string;
+  /** True when the manager used an AI suggestion. Never set back to false once true. */
+  ai_assisted?: boolean;
 }
 
 const reviewUpsertSchema = z.object({
@@ -156,6 +158,7 @@ const reviewUpsertSchema = z.object({
   attendance: z.number().int().min(1).max(5),
   teamwork: z.number().int().min(1).max(5),
   comment: z.string().trim().min(10).max(2000),
+  ai_assisted: z.boolean().optional(),
 });
 
 /**
@@ -163,7 +166,10 @@ const reviewUpsertSchema = z.object({
  * Callers must have checked the manager's session and the editing rules first.
  */
 export async function upsertReview(input: ReviewUpsert): Promise<Review> {
-  const row = parseInput(reviewUpsertSchema, input, "review");
+  const { ai_assisted, ...fields } = parseInput(reviewUpsertSchema, input, "review");
+  // The upsert only updates the columns it sends, so ai_assisted is sent only when
+  // true: a new review defaults to false, and an AI-assisted one stays marked.
+  const row = ai_assisted ? { ...fields, ai_assisted: true } : fields;
   const result = await getSupabaseAdmin()
     .from("reviews")
     .upsert(row, { onConflict: "employee_id,review_month" })

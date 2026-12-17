@@ -1,6 +1,7 @@
 import Link from "next/link";
 
 import { Acknowledgement } from "@/components/acknowledgement";
+import { AiAssistedBadge } from "@/components/ai-assisted-badge";
 import { ScoreBadge } from "@/components/score-badge";
 import { formatMonth } from "@/lib/month";
 import { DIMENSIONS } from "@/lib/scores";
@@ -45,6 +46,7 @@ export function ReviewTimeline({
               <span className="text-xs text-muted-foreground tabular-nums">
                 {DIMENSIONS.map(({ key, label }) => `${label.split(" ")[0]} ${review[key]}`).join(" · ")}
               </span>
+              {review.ai_assisted && <AiAssistedBadge audience="manager" />}
             </div>
             <p className="mt-1 line-clamp-3 text-sm text-muted-foreground">{review.comment}</p>
             <div className="mt-2">

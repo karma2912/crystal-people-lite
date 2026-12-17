@@ -1,6 +1,6 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
-import { DEFAULT_GEMINI_MODEL, parseServerEnv } from "@/lib/env";
+import { DEFAULT_GEMINI_FALLBACK_MODEL, DEFAULT_GEMINI_MODEL, parseServerEnv } from "@/lib/env";
 
 const valid = {
   SUPABASE_URL: "https://abcdefgh.supabase.co",
@@ -16,13 +16,34 @@ describe("parseServerEnv", () => {
     expect(env.GEMINI_MODEL).toBe(DEFAULT_GEMINI_MODEL);
   });
 
+  it("defaults GEMINI_FALLBACK_MODEL to a Flash-Lite model and accepts an override", () => {
+    expect(parseServerEnv(valid).GEMINI_FALLBACK_MODEL).toBe(DEFAULT_GEMINI_FALLBACK_MODEL);
+    expect(parseServerEnv({ ...valid, GEMINI_FALLBACK_MODEL: "gemini-3.1-flash-lite" }).GEMINI_FALLBACK_MODEL).toBe(
+      "gemini-3.1-flash-lite",
+    );
+  });
+
   it("uses GEMINI_MODEL when set", () => {
     expect(parseServerEnv({ ...valid, GEMINI_MODEL: "custom-model" }).GEMINI_MODEL).toBe("custom-model");
   });
 
+  it("treats GEMINI_API_KEY as optional (AI features then report themselves unavailable)", () => {
+    const withoutKey = { ...valid, GEMINI_API_KEY: undefined };
+    expect(parseServerEnv(withoutKey).GEMINI_API_KEY).toBeUndefined();
+    expect(parseServerEnv({ ...withoutKey, GEMINI_API_KEY: "" }).GEMINI_API_KEY).toBeUndefined();
+  });
+
+  it("falls back to the default model (with a warning, no value) for a GEMINI_MODEL that isn't a model id", () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    expect(parseServerEnv({ ...valid, GEMINI_MODEL: "<placeholder text>" }).GEMINI_MODEL).toBe(DEFAULT_GEMINI_MODEL);
+    expect(warn).toHaveBeenCalledWith(`GEMINI_MODEL is not a valid model id; using ${DEFAULT_GEMINI_MODEL} instead.`);
+    expect(parseServerEnv({ ...valid, GEMINI_MODEL: "models/gemini-3.8-flash" }).GEMINI_MODEL).toBe("models/gemini-3.8-flash");
+    warn.mockRestore();
+  });
+
   it("names every missing variable", () => {
     expect(() => parseServerEnv({ SUPABASE_URL: valid.SUPABASE_URL, SESSION_SECRET: "" })).toThrow(
-      /SUPABASE_SECRET_KEY is missing[\s\S]*SESSION_SECRET is missing[\s\S]*GEMINI_API_KEY is missing/,
+      /SUPABASE_SECRET_KEY is missing[\s\S]*SESSION_SECRET is missing/,
     );
   });
 

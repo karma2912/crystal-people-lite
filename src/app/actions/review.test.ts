@@ -84,8 +84,23 @@ describe("saveReview", () => {
         attendance: 3,
         teamwork: 5,
         comment: "Solid month: FIFO rotation on the dairy racks was spot on.",
+        ai_assisted: false,
       },
     ]);
+  });
+
+  it("saves ai_assisted = true when the AI coach suggestion was used", async () => {
+    const result = await saveReview(idle, form(validFields({ ai_assisted: "true" })));
+    expect(result.status).toBe("success");
+    expect(upserts).toEqual([expect.objectContaining({ ai_assisted: true })]);
+  });
+
+  it("only accepts exactly 'true' or 'false' for ai_assisted", async () => {
+    for (const value of ["yes", "1", "TRUE", ""]) {
+      const result = await saveReview(idle, form(validFields({ ai_assisted: value })));
+      expect(result).toMatchObject({ status: "error", message: "This review link is not valid." });
+    }
+    expect(upserts).toHaveLength(0);
   });
 
   it("rejects a past month on the server", async () => {
