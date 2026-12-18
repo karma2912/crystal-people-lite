@@ -186,6 +186,12 @@ Requires Node 22.
    4. Optional: `supabase/verify.sql`, read-only sanity checks.
 4. Run `npm run dev` and open http://localhost:3000.
 
+## Deployment (Vercel)
+
+- **Region:** `vercel.json` pins the server functions to `dub1` (Dublin), next to the Supabase project in `eu-west-1` (Ireland). Every page and API call queries the database, so keeping them in the same region keeps each round trip short.
+- **Node:** 22 (`engines` in `package.json`). Vercel runs `npm ci` and `npm run build`.
+- **Environment variables:** the six listed under *Local setup*, set for Production and Preview. The first three are required, and production should use its own `SESSION_SECRET`.
+
 ## Known limitations
 
 - **Extra warnings:** the small model occasionally adds a mild extra consistency warning, for example a few errors next to a 3/5. Temperature 0.2 reduces it, and the manager can ignore a warning and save.
