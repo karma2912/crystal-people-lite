@@ -2,7 +2,7 @@
 
 Monthly performance check-ins for Crystal Group's cold-chain warehouse team: managers score and coach their people, and employees follow their own growth over time.
 
-**Live demo:** <LIVE_URL>
+**Live demo:** https://crystal-people-lite-ashen.vercel.app
 
 **Demo access** (demo data only): on the sign-in page, use the **Demo access for reviewers** buttons, or pick a name and enter the PIN.
 
@@ -210,6 +210,7 @@ Requires Node 22.
 - **Extraction errors:** warnings are now computed in code, so a mild remark next to a 3/5 can't produce one. A warning can still be wrong if the model misreads the notes, for example marking a mentioned dimension as not mentioned. The manager can ignore a warning and save.
 - **Eval coverage:** the eval set is small (7 cases), runs each case once and uses keyword checks. It catches regressions, not every wording problem.
 - **Demo sign-in:** name plus PIN, with the same demo PIN for everyone. Login attempts aren't rate-limited yet (marked `TODO(production)` in the code).
+- **Free-tier AI:** the AI routes aren't rate-limited either, and Gemini's free tier has daily quotas and occasional outages. When both models fail, the AI panels say "unavailable" and everything else keeps working.
 - **One manager:** the data model supports a manager per employee, but there's no admin screen to add people. Data is seeded.
 - **Simple sign-out link:** `/api/auth/signout` is a GET link so stale cookies can be cleared. A third-party page could sign a user out, but nothing else.
 
