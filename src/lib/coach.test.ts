@@ -168,12 +168,23 @@ describe("runFeedbackCoach", () => {
       expect(fake.models()).toEqual([PRIMARY, PRIMARY]);
     });
 
-    it("on a timeout retries once, then falls back", async () => {
-      const fake = fakeClient({ [PRIMARY]: [hang, hang], [FALLBACK]: [ok()] });
+    it("on a timeout goes straight to the fallback (no retry of the primary)", async () => {
+      const fake = fakeClient({ [PRIMARY]: [hang, ok()], [FALLBACK]: [ok()] });
       expect(await run(fake.client, { timeoutMs: 20 })).toEqual({ ok: true, suggestion });
-      expect(fake.models()).toEqual([PRIMARY, PRIMARY, FALLBACK]);
+      expect(fake.models()).toEqual([PRIMARY, FALLBACK]);
       expect(fake.calls[0].config?.abortSignal?.aborted).toBe(true);
-      expect(lastLog().path).toBe(`${PRIMARY}:timeout > ${PRIMARY}:timeout > ${FALLBACK}:ok`);
+      expect(lastLog().path).toBe(`${PRIMARY}:timeout > ${FALLBACK}:ok`);
+    });
+
+    it("worst case is one primary timeout plus one fallback timeout", async () => {
+      const fake = fakeClient({ [PRIMARY]: [hang, hang], [FALLBACK]: [hang, hang] });
+      expect((await run(fake.client, { timeoutMs: 20 })).ok).toBe(false);
+      expect(lastLog()).toMatchObject({ path: `${PRIMARY}:timeout > ${FALLBACK}:timeout`, calls: 2 });
+    });
+
+    it("a slow primary still leaves the fallback a full attempt within the default budget", () => {
+      // Primary timeout + fallback timeout fit inside the overall cap, with room to spare.
+      expect(2 * AI_CALL_TIMEOUT_MS).toBeLessThan(AI_BUDGET_MS);
     });
 
     it("falls back when the primary returns malformed JSON or a missing field", async () => {
@@ -214,9 +225,9 @@ describe("runFeedbackCoach", () => {
       expect(lastLog().path).toBe(`${PRIMARY}:429 > ${FALLBACK}:500`);
     });
 
-    it("caps the whole request at about 30 s by default (25 s per call)", () => {
+    it("caps the whole request at about 30 s by default (12 s per call)", () => {
       expect(AI_BUDGET_MS).toBe(30_000);
-      expect(AI_CALL_TIMEOUT_MS).toBe(25_000);
+      expect(AI_CALL_TIMEOUT_MS).toBe(12_000);
     });
 
     it("stops within the overall time budget", async () => {

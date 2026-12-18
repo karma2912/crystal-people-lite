@@ -4,7 +4,7 @@ import { SUMMARY_UNAVAILABLE_MESSAGE } from "@/lib/growth-summary";
 import { getGrowthSummary, type GrowthSummaryResult } from "@/lib/growth-service";
 import { getSession } from "@/lib/session";
 
-// Room for one 25s call plus a retry or fallback (55s budget in ai-structured.ts).
+// Above the ~30s AI budget in ai-structured.ts (12s primary + 12s fallback worst case).
 export const maxDuration = 60;
 
 export type GrowthSummaryResponse = GrowthSummaryResult;

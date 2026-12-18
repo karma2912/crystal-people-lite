@@ -13,7 +13,7 @@ import { currentReviewMonth } from "@/lib/month";
 import { getSession } from "@/lib/session";
 
 
-// Room for one 25s call, one retry or fallback, and the 55s budget in coach.ts.
+// Above the ~30s AI budget in ai-structured.ts (12s primary + 12s fallback worst case).
 export const maxDuration = 60;
 
 export type FeedbackCoachResponse =

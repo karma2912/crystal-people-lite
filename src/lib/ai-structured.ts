@@ -37,8 +37,8 @@ export interface StructuredRequest<T> {
 
 export type StructuredResult<T> = { ok: true; value: T; model: string } | { ok: false };
 
-/** Per call. */
-export const AI_CALL_TIMEOUT_MS = 25_000;
+/** Per call: short enough that a slow primary still leaves the fallback a full attempt. */
+export const AI_CALL_TIMEOUT_MS = 12_000;
 /** Whole request, across the retry and the fallback: users see a failure within about 30 s. */
 export const AI_BUDGET_MS = 30_000;
 const RETRY_DELAY_MS = 1_000;
@@ -119,10 +119,10 @@ async function callOnce(
 /**
  * One structured (JSON + schema) Gemini call with the app's reliability policy.
  * Never throws. Primary model first; a 429 (quota) or 503 (overloaded) goes
- * straight to the fallback model, which has its own free-tier quota. Other 5xx
- * errors and timeouts get one retry on the PRIMARY model only; the fallback gets
- * a single attempt. Unusable output or other errors also move on to the
- * fallback. The whole request is capped at AI_BUDGET_MS (about 30 s).
+ * straight to the fallback model, which has its own free-tier quota, and so does
+ * a timeout. Only other 5xx errors get one retry, on the PRIMARY model; the
+ * fallback gets a single attempt. Unusable output or other errors also move on
+ * to the fallback. Worst case: 12 s primary + 12 s fallback, within the ~30 s cap.
  */
 export async function generateStructured<T>(
   request: StructuredRequest<T>,
@@ -168,11 +168,11 @@ export async function generateStructured<T>(
       } catch (error) {
         const { kind, label } = classify(error);
         path.push(`${model}:${label}`);
-        if ((kind === "server_error" || kind === "timeout") && attempt < maxAttempts) {
+        if (kind === "server_error" && attempt < maxAttempts) {
           await new Promise((resolve) => setTimeout(resolve, retryDelayMs));
           continue; // one retry on the same model
         }
-        break; // 429, 503, other 4xx, a failed retry, or the fallback failed: next model / give up
+        break; // timeout, 429, 503, other 4xx, a failed retry, or the fallback failed: next model / give up
       }
       const parsed = request.parse(text);
       if (parsed.ok) {

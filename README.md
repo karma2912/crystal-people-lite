@@ -133,9 +133,9 @@ The timeline shows raw monthly scores, but employees — many of them warehouse 
 | Primary model | `gemini-3.5-flash-lite` (`GEMINI_MODEL`), thinking off |
 | Fallback model | `gemini-3.6-flash` (`GEMINI_FALLBACK_MODEL`), separate free-tier quota |
 | Temperature | 0.2 (follow the rules literally) |
-| Timeouts | 25 s per call, about 30 s per request in total |
+| Timeouts | 12 s per call, about 30 s per request in total (worst case: 12 s primary + 12 s fallback) |
 
-- A 429 (quota) or 503 goes straight to the fallback model. Other 5xx errors and timeouts get one retry on the primary model; the fallback gets a single attempt. Malformed output also moves on to the fallback. If everything fails, the user sees "unavailable" within about 30 seconds, with a **Try again** button on translations.
+- A 429 (quota), a 503 or a timeout goes straight to the fallback model. Other 5xx errors get one retry on the primary model; the fallback gets a single attempt. Malformed output also moves on to the fallback. If everything fails, the user sees "unavailable" within about 30 seconds, with a **Try again** button on translations.
 - **Caching:** the growth summary is cached until a review is added or edited; translations are cached per review and per summary. Saving a review clears its translations, and regenerating a summary clears the summary's. A reload makes no AI call.
 - **Logging is metadata only:** model, attempt path, latency and cache hit or miss, never notes, comments or output.
 
