@@ -1,6 +1,6 @@
 "use client";
 
-import { Loader2Icon, LogInIcon } from "lucide-react";
+import { Loader2Icon, LogInIcon, SparklesIcon } from "lucide-react";
 import { useActionState, useLayoutEffect, useRef, useState, type ComponentProps } from "react";
 import { useFormStatus } from "react-dom";
 
@@ -57,10 +57,36 @@ export function LoginPanel({ people }: { people: LoginPerson[] }) {
 
   return (
     <div className="space-y-4">
+      {/* Reviewers land here first: one-click demo access sits above the regular sign-in. */}
+      <Card className="border-2 border-brand/40 bg-brand-soft/60 shadow-sm">
+        <CardHeader>
+          <CardTitle className="flex items-center gap-2">
+            <SparklesIcon aria-hidden className="size-4 text-brand" />
+            Demo access for reviewers
+          </CardTitle>
+          <CardDescription>One click, no PIN needed.</CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-2">
+          <form action={formAction}>
+            <input type="hidden" name="demo" value="manager" />
+            <SubmitButton disabled={isPending} className="h-10 w-full justify-start">
+              <LogInIcon aria-hidden /> Enter as Manager — Ananya Sen
+            </SubmitButton>
+          </form>
+          <form action={formAction}>
+            <input type="hidden" name="demo" value="employee" />
+            <SubmitButton variant="outline" disabled={isPending} className="h-10 w-full justify-start bg-background">
+              <LogInIcon aria-hidden /> Enter as Employee — Sanjay Yadav
+            </SubmitButton>
+          </form>
+          <p className="pt-1 text-xs text-muted-foreground">Demo data only · PIN for all users: 1234</p>
+        </CardContent>
+      </Card>
+
       <Card>
         <CardHeader>
           <CardTitle>Sign in</CardTitle>
-          <CardDescription>Choose your name and enter your 4-digit PIN.</CardDescription>
+          <CardDescription>Or choose your name and enter your 4-digit PIN.</CardDescription>
         </CardHeader>
         <CardContent>
           <form ref={formRef} action={formAction} className="space-y-4">
@@ -119,27 +145,6 @@ export function LoginPanel({ people }: { people: LoginPerson[] }) {
         </CardContent>
       </Card>
 
-      <Card className="border-dashed bg-muted/40">
-        <CardHeader>
-          <CardTitle className="text-sm">Demo access for reviewers</CardTitle>
-          <CardDescription>One click, no PIN needed.</CardDescription>
-        </CardHeader>
-        <CardContent className="space-y-2">
-          <form action={formAction}>
-            <input type="hidden" name="demo" value="manager" />
-            <SubmitButton variant="outline" disabled={isPending} className="w-full justify-start">
-              Enter as Manager — Ananya Sen
-            </SubmitButton>
-          </form>
-          <form action={formAction}>
-            <input type="hidden" name="demo" value="employee" />
-            <SubmitButton variant="outline" disabled={isPending} className="w-full justify-start">
-              Enter as Employee — Sanjay Yadav
-            </SubmitButton>
-          </form>
-          <p className="pt-1 text-xs text-muted-foreground">Demo data only · PIN for all users: 1234</p>
-        </CardContent>
-      </Card>
     </div>
   );
 }

@@ -4,7 +4,7 @@ import { cn } from "@/lib/utils";
 
 export function Wordmark({ size = "md", className }: { size?: "sm" | "md" | "lg"; className?: string }) {
   return (
-    <span className={cn("inline-flex items-center gap-2 font-semibold tracking-tight", className)}>
+    <span className={cn("inline-flex items-center gap-2 font-semibold tracking-tight whitespace-nowrap", className)}>
       <span
         aria-hidden
         className={cn(

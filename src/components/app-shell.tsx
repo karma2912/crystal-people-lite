@@ -34,7 +34,9 @@ async function UserMenu({ role }: { role: Role }) {
   const session = await requireRole(role);
   return (
     <div className="flex min-w-0 items-center gap-2 sm:gap-3">
-      <span className="max-w-32 truncate text-sm font-medium sm:max-w-none">{session.name}</span>
+      {/* First name only on phones so the top bar fits on one line at 390px. */}
+      <span className="max-w-24 truncate text-sm font-medium sm:hidden">{session.name.split(" ")[0]}</span>
+      <span className="hidden text-sm font-medium sm:inline">{session.name}</span>
       <Badge variant={role === "manager" ? "default" : "secondary"}>
         {role === "manager" ? "Manager" : "Employee"}
       </Badge>

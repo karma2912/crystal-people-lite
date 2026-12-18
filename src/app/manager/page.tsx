@@ -1,6 +1,8 @@
+import { DownloadIcon } from "lucide-react";
 import type { Metadata } from "next";
 import { Suspense } from "react";
 
+import { buttonVariants } from "@/components/ui/button";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { currentReviewMonth, formatMonth, lastNMonths, parseMonthParam } from "@/lib/month";
@@ -49,13 +51,24 @@ async function Dashboard({ searchParams }: { searchParams: SearchParams }) {
             {isCurrent ? " · current month" : " · past months are read-only"}
           </p>
         </div>
-        <MonthSelect
-          value={month.slice(0, 7)}
-          options={months.map((m) => ({
-            value: m.slice(0, 7),
-            label: m === current ? `${formatMonth(m)} (current)` : formatMonth(m),
-          }))}
-        />
+        <div className="flex flex-wrap items-center gap-2">
+          <MonthSelect
+            value={month.slice(0, 7)}
+            options={months.map((m) => ({
+              value: m.slice(0, 7),
+              label: m === current ? `${formatMonth(m)} (current)` : formatMonth(m),
+            }))}
+          />
+          {/* A plain link (no client navigation): the route handler answers with a file download. */}
+          <a
+            href={`/api/manager/export?month=${month.slice(0, 7)}`}
+            download
+            className={buttonVariants({ variant: "outline", className: "h-9" })}
+            aria-label={`Export ${formatMonth(month)} reviews as CSV`}
+          >
+            <DownloadIcon aria-hidden /> Export CSV
+          </a>
+        </div>
       </header>
 
       <div className="grid items-start gap-6 lg:grid-cols-3">
@@ -76,7 +89,7 @@ function DashboardSkeleton() {
           <Skeleton className="h-8 w-56" />
           <Skeleton className="h-4 w-64" />
         </div>
-        <Skeleton className="h-9 w-48" />
+        <Skeleton className="h-9 w-80 max-w-full" />
       </div>
       <div className="grid gap-6 lg:grid-cols-3">
         <Skeleton className="h-36 rounded-xl" />

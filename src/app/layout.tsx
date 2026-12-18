@@ -17,7 +17,9 @@ const geistMono = Geist_Mono({
 
 export const metadata: Metadata = {
   title: { default: "Crystal People", template: "%s · Crystal People" },
-  description: "Monthly performance check-ins for Crystal Group.",
+  description:
+    "Monthly performance check-ins for Crystal Group: managers score and coach their team, employees follow their growth over time.",
+  applicationName: "Crystal People",
 };
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
@@ -28,6 +30,9 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
     >
       <body className="min-h-full flex flex-col">
         <TooltipProvider>{children}</TooltipProvider>
+        <footer className="border-t px-4 py-4 text-center text-xs text-muted-foreground">
+          Crystal People (Lite) · built by Yash Rajak for Crystal Group
+        </footer>
         <Toaster richColors />
       </body>
     </html>
