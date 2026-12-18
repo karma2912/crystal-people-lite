@@ -6,39 +6,47 @@ import {
   buildCoachPrompt,
   canRequestCoach,
   coachRequestSchema,
+  computeConsistencyWarnings,
   countWords,
   dropRoleRemarks,
+  finalizeCoachSuggestion,
   mentionsRole,
   needsLowScoreExplanation,
   parseCoachOutput,
   suggestionToComment,
+  type DimensionMentions,
   type CoachContext,
 } from "@/lib/feedback-coach";
 
 const valid = {
   suggested_comment: "You handled the forklift carefully this month and kept the reefer bay clear for unloading.",
   action_items: ["Be on shift by 6:00 AM on every scheduled day in January."],
-  consistency_warnings: ["Attendance is 1/5 but the notes don't mention attendance."],
+  dimension_mentions: {
+    output_quality: { mentioned: true, sentiment: "positive" as const },
+    attendance: { mentioned: false, sentiment: "neutral" as const },
+    teamwork: { mentioned: false, sentiment: "neutral" as const },
+  },
   quality_flags: [],
 };
 
 describe("parseCoachOutput", () => {
   it("accepts valid JSON in the expected shape", () => {
-    expect(parseCoachOutput(JSON.stringify(valid))).toEqual({ ok: true, suggestion: valid });
+    expect(parseCoachOutput(JSON.stringify(valid))).toEqual({ ok: true, output: valid });
   });
 
   it("trims strings and keeps at most 2 action items", () => {
     const result = parseCoachOutput(
       JSON.stringify({ ...valid, suggested_comment: `  ${valid.suggested_comment}  `, action_items: ["a goal", "b goal", "c goal"] }),
     );
-    expect(result.ok && result.suggestion.suggested_comment).toBe(valid.suggested_comment);
-    expect(result.ok && result.suggestion.action_items).toEqual(["a goal", "b goal"]);
+    expect(result.ok && result.output.suggested_comment).toBe(valid.suggested_comment);
+    expect(result.ok && result.output.action_items).toEqual(["a goal", "b goal"]);
   });
 
   it.each([
     ["suggested_comment", { ...valid, suggested_comment: undefined }],
     ["action_items", { ...valid, action_items: undefined }],
-    ["consistency_warnings", { ...valid, consistency_warnings: undefined }],
+    ["dimension_mentions", { ...valid, dimension_mentions: undefined }],
+    ["one dimension", { ...valid, dimension_mentions: { ...valid.dimension_mentions, teamwork: undefined } }],
     ["quality_flags", { ...valid, quality_flags: undefined }],
   ])("rejects output missing %s", (_field, output) => {
     expect(parseCoachOutput(JSON.stringify(output))).toEqual({ ok: false, reason: "invalid_shape" });
@@ -48,6 +56,8 @@ describe("parseCoachOutput", () => {
     expect(parseCoachOutput(JSON.stringify({ ...valid, action_items: [] })).ok).toBe(false);
     expect(parseCoachOutput(JSON.stringify({ ...valid, quality_flags: "none" })).ok).toBe(false);
     expect(parseCoachOutput(JSON.stringify({ ...valid, suggested_comment: "ok" })).ok).toBe(false);
+    const badSentiment = { ...valid.dimension_mentions, attendance: { mentioned: true, sentiment: "bad" } };
+    expect(parseCoachOutput(JSON.stringify({ ...valid, dimension_mentions: badSentiment })).ok).toBe(false);
   });
 
   it.each([["{not json"], [""], [undefined], ["```json\n{}\n```"]])("rejects malformed JSON %#", (text) => {
@@ -149,7 +159,7 @@ describe("buildCoachPrompt", () => {
   });
 });
 
-describe("buildCoachMessages: consistency rules", () => {
+describe("buildCoachMessages: prompt rules", () => {
   const base: CoachContext = {
     employee: { name: "Sanjay Yadav", designation: "Forklift Operator", department: "Warehouse Operations" },
     month: "2026-12-01",
@@ -158,43 +168,6 @@ describe("buildCoachMessages: consistency rules", () => {
     notes: "good with forklift",
   };
   const { systemInstruction, contents } = buildCoachMessages(base);
-
-  it("only warns about an unmentioned dimension when it scored 1 or 2", () => {
-    expect(systemInstruction).toContain("A warning is allowed ONLY in these two cases");
-    expect(systemInstruction).toContain("(a) A dimension scored 1 or 2 is not mentioned in the notes at all");
-    expect(systemInstruction).toContain("Never warn about a dimension scored 3, 4 or 5 just because the notes don't mention it.");
-  });
-
-  it("only warns when the notes say the opposite of a score, not mild negatives with a 3", () => {
-    expect(systemInstruction).toContain("(b) The notes say the opposite of a score");
-    expect(systemInstruction).toContain('"excellent teamwork" with Teamwork 2/5');
-    expect(systemInstruction).toContain('"always late" with Attendance 5/5');
-    expect(systemInstruction).toContain("Mild criticism or mild praise next to a score of 3 is not a contradiction");
-    expect(systemInstruction).toContain("When unsure, do not warn.");
-  });
-
-  it("no longer contains the old, looser warning rule", () => {
-    expect(systemInstruction).not.toMatch(/notes criticise a dimension scored 4–5/);
-  });
-
-  it("tells the model which dimensions are 1–2 and which are 3–5 for this review", () => {
-    expect(contents).toContain("Scored 1–2 (warn if the notes don't mention them): Attendance.");
-    expect(contents).toContain(
-      "Scored 3–5 (never warn just because the notes don't mention them): Output Quality, Teamwork.",
-    );
-  });
-
-  it("says 'none' when no dimension is low (e.g. 5/5/5)", () => {
-    const { contents: strong } = buildCoachMessages({ ...base, scores: { output_quality: 5, attendance: 5, teamwork: 5 } });
-    expect(strong).toContain("Scored 1–2 (warn if the notes don't mention them): none.");
-    expect(strong).toContain("Output Quality, Attendance, Teamwork.");
-  });
-
-  it("treats 2 as low and 3 as not low (boundary)", () => {
-    const { contents: edge } = buildCoachMessages({ ...base, scores: { output_quality: 2, attendance: 3, teamwork: 3 } });
-    expect(edge).toContain("Scored 1–2 (warn if the notes don't mention them): Output Quality.");
-    expect(edge).toContain("Scored 3–5 (never warn just because the notes don't mention them): Attendance, Teamwork.");
-  });
 
   it("keeps every point from the notes, praise and concerns alike", () => {
     expect(systemInstruction).toContain("Never drop anything the supervisor wrote about work.");
@@ -211,7 +184,7 @@ describe("buildCoachMessages: consistency rules", () => {
       "Never question, judge, filter or drop anything in the notes because it seems unusual for the employee's role, designation or department: the supervisor knows the job better.",
     );
     expect(systemInstruction).toContain(
-      "Never mention the role, designation or job title, or any role mismatch, in consistency_warnings or quality_flags.",
+      "Never mention the role, designation or job title, or any role mismatch, in quality_flags.",
     );
     expect(systemInstruction).toContain("The designation is background for tone only.");
     expect(systemInstruction).not.toContain("seems unusual for the employee's role), still include it");
@@ -224,14 +197,21 @@ describe("buildCoachMessages: consistency rules", () => {
     expect(systemInstruction).toContain("10. Never cite company policies, rules or records that aren't in the context.");
   });
 
-  it("only warns on an unmentioned 1–2 or notes that say the opposite of a score", () => {
-    expect(systemInstruction).toContain("A warning is allowed ONLY in these two cases:");
+  it("asks the model to extract dimension mentions, not to judge consistency", () => {
+    expect(systemInstruction).toContain("- dimension_mentions: for each dimension, what the supervisor's notes");
+    expect(systemInstruction).toContain("Judge from the words in the notes only, never from the scores.");
     expect(systemInstruction).toContain(
-      "(b) The notes say the opposite of a score: praise for a dimension scored 1 or 2 (e.g. \"excellent teamwork\" with Teamwork 2/5), or criticism of a dimension scored 5",
+      "- attendance: attendance, absent, absence, late, on time, punctual, leave, shifts missed",
+    );
+    expect(systemInstruction).toContain("- teamwork: team, helps, helping others, colleagues, handover, cooperation");
+    expect(systemInstruction).toContain(
+      "- output_quality: work quality, errors, accuracy, mistakes, output, plus job-specific work such as forklift, picking, packing",
     );
     expect(systemInstruction).toContain(
-      "If the notes mention a dimension in a way that matches its score (e.g. \"attendance is very bad\" with Attendance 1/5), never warn about it.",
+      'Example: "good with forklift and attendance is also very bad" gives output_quality mentioned positive, attendance mentioned negative, teamwork not mentioned.',
     );
+    expect(systemInstruction).not.toContain("consistency_warnings");
+    expect(contents).not.toContain("warn");
   });
 
   it("keeps the notes-as-data and privacy rules", () => {
@@ -303,5 +283,97 @@ describe("dropRoleRemarks (safety net after the model answers)", () => {
   it("does not confuse the Output Quality dimension with a 'Quality Checker' designation", () => {
     expect(mentionsRole("Output Quality is 2/5 but the notes don't mention quality.", employee)).toBe(false);
     expect(mentionsRole("Forklift work seems odd for a quality checker.", employee)).toBe(true);
+  });
+});
+
+describe("computeConsistencyWarnings (decided in code, not by the model)", () => {
+  const none = { mentioned: false, sentiment: "neutral" } as const;
+  const pos = { mentioned: true, sentiment: "positive" } as const;
+  const neg = { mentioned: true, sentiment: "negative" } as const;
+  const neu = { mentioned: true, sentiment: "neutral" } as const;
+  const mentions = (m: Partial<DimensionMentions>): DimensionMentions => ({
+    output_quality: none,
+    attendance: none,
+    teamwork: none,
+    ...m,
+  });
+  const scores = (output_quality: number, attendance: number, teamwork: number) => ({ output_quality, attendance, teamwork });
+
+  it("production bug: 3/1/3 'good with forklift and attendance is also very bad' gives no warning", () => {
+    expect(computeConsistencyWarnings(scores(3, 1, 3), mentions({ output_quality: pos, attendance: neg }))).toEqual([]);
+  });
+
+  it("a 1–2 score that the notes don't mention", () => {
+    expect(computeConsistencyWarnings(scores(3, 1, 3), mentions({ output_quality: pos }))).toEqual([
+      "Attendance is 1/5 but the notes don't mention it.",
+    ]);
+    expect(computeConsistencyWarnings(scores(2, 4, 4), mentions({}))).toEqual([
+      "Output Quality is 2/5 but the notes don't mention it.",
+    ]);
+  });
+
+  it("a 1–2 score that the notes praise", () => {
+    expect(computeConsistencyWarnings(scores(4, 4, 2), mentions({ teamwork: pos }))).toEqual([
+      "Teamwork is 2/5 but the notes praise it.",
+    ]);
+  });
+
+  it("a 5 that the notes criticise", () => {
+    expect(computeConsistencyWarnings(scores(4, 5, 4), mentions({ attendance: neg }))).toEqual([
+      "Attendance is 5/5 but the notes criticise it.",
+    ]);
+  });
+
+  it("nothing else: matching mentions, neutral mentions, 3s, 4s and unmentioned 3–5", () => {
+    expect(computeConsistencyWarnings(scores(2, 1, 2), mentions({ output_quality: neg, attendance: neg, teamwork: neu }))).toEqual([]);
+    expect(computeConsistencyWarnings(scores(3, 3, 3), mentions({ output_quality: neg, attendance: pos }))).toEqual([]);
+    expect(computeConsistencyWarnings(scores(4, 4, 4), mentions({ teamwork: neg }))).toEqual([]);
+    expect(computeConsistencyWarnings(scores(5, 5, 5), mentions({ output_quality: pos, attendance: pos, teamwork: pos }))).toEqual([]);
+    expect(computeConsistencyWarnings(scores(5, 5, 5), mentions({}))).toEqual([]);
+  });
+
+  it("boundaries: 2 is low, 3 is not; 4 is never 'criticised'", () => {
+    expect(computeConsistencyWarnings(scores(2, 3, 4), mentions({ output_quality: pos, attendance: pos, teamwork: neg }))).toEqual([
+      "Output Quality is 2/5 but the notes praise it.",
+    ]);
+  });
+
+  it("an unmentioned dimension counts as not mentioned whatever its sentiment says", () => {
+    const odd = { mentioned: false, sentiment: "negative" } as const;
+    expect(computeConsistencyWarnings(scores(4, 5, 1), mentions({ attendance: odd, teamwork: odd }))).toEqual([
+      "Teamwork is 1/5 but the notes don't mention it.",
+    ]);
+  });
+
+  it("lists several warnings in dimension order", () => {
+    expect(computeConsistencyWarnings(scores(1, 5, 2), mentions({ attendance: neg, teamwork: pos }))).toEqual([
+      "Output Quality is 1/5 but the notes don't mention it.",
+      "Attendance is 5/5 but the notes criticise it.",
+      "Teamwork is 2/5 but the notes praise it.",
+    ]);
+  });
+});
+
+describe("finalizeCoachSuggestion", () => {
+  it("computes warnings in code and drops role remarks from the model's flags", () => {
+    const result = finalizeCoachSuggestion(
+      {
+        suggested_comment: "x".repeat(40),
+        action_items: ["Be on time."],
+        dimension_mentions: {
+          output_quality: { mentioned: true, sentiment: "positive" },
+          attendance: { mentioned: true, sentiment: "negative" },
+          teamwork: { mentioned: false, sentiment: "neutral" },
+        },
+        quality_flags: ["Forklift work is unusual for a Quality Checker.", "Personal information was left out."],
+      },
+      {
+        scores: { output_quality: 3, attendance: 1, teamwork: 3 },
+        employee: { name: "Arijit Banerjee", designation: "Quality Checker", department: "Quality Assurance" },
+      },
+    );
+    expect(result.consistency_warnings).toEqual([]);
+    expect(result.quality_flags).toEqual(["Personal information was left out."]);
+    expect(result.dimension_mentions.attendance).toEqual({ mentioned: true, sentiment: "negative" });
   });
 });

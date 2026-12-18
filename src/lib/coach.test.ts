@@ -23,15 +23,22 @@ const context: CoachContext = {
   history: [],
   notes: NOTES,
 };
-const suggestion = {
+/** What the model returns: extracted mentions, no warnings. */
+const modelOutput = {
   suggested_comment: "You handled the forklift with care this month. SECRET-OUTPUT-MARKER keeps the dock moving.",
   action_items: ["Be on shift by 6:00 AM on every scheduled day next month."],
-  consistency_warnings: ["Attendance is 1/5 but the notes don't mention attendance."],
+  dimension_mentions: {
+    output_quality: { mentioned: true, sentiment: "positive" },
+    attendance: { mentioned: false, sentiment: "neutral" },
+    teamwork: { mentioned: false, sentiment: "neutral" },
+  },
   quality_flags: ["Notes are too short to act on."],
 };
+/** What the manager receives: the same, plus the warning computed in code (attendance 1/5, not mentioned). */
+const suggestion = { ...modelOutput, consistency_warnings: ["Attendance is 1/5 but the notes don't mention it."] };
 
 type Reply = () => Promise<{ text?: string; usageMetadata?: { thoughtsTokenCount?: number } }>;
-const ok = (text = JSON.stringify(suggestion)): Reply => async () => ({ text });
+const ok = (text = JSON.stringify(modelOutput)): Reply => async () => ({ text });
 const status = (code: number): Reply => async () => {
   throw new ApiError({ message: `status ${code}`, status: code });
 };
@@ -71,22 +78,36 @@ describe("runFeedbackCoach", () => {
     expect(lastLog()).toMatchObject({ ok: true, model: PRIMARY, fallbackUsed: false, calls: 1 });
   });
 
-  it("drops role remarks from the model's answer before returning it", async () => {
+  it("drops role remarks from the model's flags before returning it", async () => {
     const withRole = {
-      ...suggestion,
-      consistency_warnings: ["Forklift work does not match the employee's role.", "Attendance is 1/5 but the notes don't mention attendance."],
+      ...modelOutput,
       quality_flags: ["Praise was left out because it is unusual for a Forklift Operator.", "Personal information was left out."],
     };
     const fake = fakeClient({ [PRIMARY]: [ok(JSON.stringify(withRole))] });
-    const result = await run(fake.client);
-    expect(result).toEqual({
+    expect(await run(fake.client)).toEqual({
       ok: true,
-      suggestion: {
-        ...suggestion,
-        consistency_warnings: ["Attendance is 1/5 but the notes don't mention attendance."],
-        quality_flags: ["Personal information was left out."],
-      },
+      suggestion: { ...suggestion, quality_flags: ["Personal information was left out."] },
     });
+  });
+
+  it("computes the consistency warnings in code, ignoring any the model adds", async () => {
+    // Production bug: 3/1/3 with notes praising forklift work and criticising attendance.
+    const matching = {
+      ...modelOutput,
+      dimension_mentions: { ...modelOutput.dimension_mentions, attendance: { mentioned: true, sentiment: "negative" } },
+      consistency_warnings: ["Score mismatch: Attendance is 1/5 but notes mention forklift."],
+    };
+    const fake = fakeClient({ [PRIMARY]: [ok(JSON.stringify(matching))] });
+    const result = await run(fake.client);
+    expect(result.ok && result.suggestion.consistency_warnings).toEqual([]);
+  });
+
+  it("asks the model for dimension mentions, not warnings", async () => {
+    const fake = fakeClient({ [PRIMARY]: [ok()] });
+    await run(fake.client);
+    const schema = fake.calls[0].config?.responseSchema as { required?: string[]; properties?: Record<string, unknown> };
+    expect(schema.required).toEqual(["suggested_comment", "action_items", "dimension_mentions", "quality_flags"]);
+    expect(schema.properties).not.toHaveProperty("consistency_warnings");
   });
 
   it("asks for JSON with a response schema, the system prompt and an abort signal", async () => {
@@ -115,7 +136,7 @@ describe("runFeedbackCoach", () => {
   });
 
   it("logs how many thinking tokens the answering model used (metadata only)", async () => {
-    const fake = fakeClient({ [PRIMARY]: [async () => ({ text: JSON.stringify(suggestion), usageMetadata: { thoughtsTokenCount: 0 } })] });
+    const fake = fakeClient({ [PRIMARY]: [async () => ({ text: JSON.stringify(modelOutput), usageMetadata: { thoughtsTokenCount: 0 } })] });
     await run(fake.client);
     expect(lastLog()).toMatchObject({ ok: true, model: PRIMARY, thoughtTokens: 0 });
   });
@@ -155,7 +176,7 @@ describe("runFeedbackCoach", () => {
     });
 
     it("falls back when the primary returns malformed JSON or a missing field", async () => {
-      for (const bad of ["Sure! Here is your feedback", JSON.stringify({ ...suggestion, action_items: undefined })]) {
+      for (const bad of ["Sure! Here is your feedback", JSON.stringify({ ...modelOutput, action_items: undefined }), JSON.stringify({ ...modelOutput, dimension_mentions: undefined })]) {
         const fake = fakeClient({ [PRIMARY]: [ok(bad)], [FALLBACK]: [ok()] });
         expect((await run(fake.client)).ok).toBe(true);
         expect(fake.models()).toEqual([PRIMARY, FALLBACK]);

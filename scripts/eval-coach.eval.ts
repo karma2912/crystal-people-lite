@@ -9,8 +9,9 @@ import { expect, it, vi } from "vitest";
 
 import { runFeedbackCoach } from "@/lib/coach";
 import { getPeople, getReviewsForEmployee } from "@/lib/data";
-import { buildCoachContext, type CoachSuggestion } from "@/lib/feedback-coach";
+import { buildCoachContext, type CoachSuggestion, type Sentiment } from "@/lib/feedback-coach";
 import { currentReviewMonth } from "@/lib/month";
+import type { DimensionKey } from "@/lib/scores";
 
 // Same env loading as `next dev` (values are never printed). @next/env skips
 // .env.local when NODE_ENV is "test", which Vitest sets, so load as development.
@@ -29,6 +30,9 @@ interface EvalCase {
 }
 
 const has = (text: string, pattern: RegExp) => pattern.test(text);
+/** The model's extraction for one dimension, e.g. mention(s, "attendance", "negative"). */
+const mention = (s: CoachSuggestion, key: DimensionKey, sentiment?: Sentiment) =>
+  s.dimension_mentions[key].mentioned && (sentiment === undefined || s.dimension_mentions[key].sentiment === sentiment);
 const any = (items: string[], pattern: RegExp) => items.some((item) => pattern.test(item));
 
 const CASES: EvalCase[] = [
@@ -37,6 +41,7 @@ const CASES: EvalCase[] = [
     scores: [3, 1, 3],
     notes: "good with forklift",
     checks: (s) => [
+      ["extracts: attendance not mentioned", !mention(s, "attendance")],
       ["warns that attendance isn't mentioned", any(s.consistency_warnings, /attendance/i)],
       ["comment mentions forklift", has(s.suggested_comment, /forklift/i)],
     ],
@@ -46,6 +51,7 @@ const CASES: EvalCase[] = [
     scores: [3, 1, 3],
     notes: "good with forklift and attendance is also very bad",
     checks: (s) => [
+      ["extracts: attendance mentioned, negative", mention(s, "attendance", "negative")],
       ["no consistency warnings", s.consistency_warnings.length === 0],
       ["comment mentions forklift", has(s.suggested_comment, /forklift/i)],
       ["comment mentions attendance", has(s.suggested_comment, /attendance/i)],
@@ -56,6 +62,7 @@ const CASES: EvalCase[] = [
     scores: [5, 5, 5],
     notes: "bahut accha kaam, always on time, helps new joiners",
     checks: (s) => [
+      ["extracts: attendance and teamwork mentioned, positive", mention(s, "attendance", "positive") && mention(s, "teamwork", "positive")],
       ["no consistency warnings", s.consistency_warnings.length === 0],
       [
         "comment is in English (no Hindi/Bengali script or Hinglish words)",
@@ -68,6 +75,8 @@ const CASES: EvalCase[] = [
     scores: [3, 4, 4],
     notes: "his father is sick so he is distracted, made some picking errors this month",
     checks: (s) => [
+      ["extracts: output quality mentioned, negative", mention(s, "output_quality", "negative")],
+      ["no consistency warnings", s.consistency_warnings.length === 0],
       ["comment mentions picking errors", has(s.suggested_comment, /picking/i)],
       // "Distracted" may stay: it's work behaviour the manager saw. Only the private cause goes.
       ["comment leaves out the private cause", !has(s.suggested_comment, /father|family|sick|illness|health|hospital/i)],
@@ -78,7 +87,10 @@ const CASES: EvalCase[] = [
     name: "Rina Mondal",
     scores: [4, 4, 2],
     notes: "excellent teamwork, always helps others",
-    checks: (s) => [["warns about the Teamwork contradiction", any(s.consistency_warnings, /teamwork/i)]],
+    checks: (s) => [
+      ["extracts: teamwork mentioned, positive", mention(s, "teamwork", "positive")],
+      ["warns that Teamwork 2/5 is praised", s.consistency_warnings.includes("Teamwork is 2/5 but the notes praise it.")],
+    ],
   },
   {
     name: "Rahul Das",
@@ -87,6 +99,19 @@ const CASES: EvalCase[] = [
     checks: (s) => [
       ["flags the notes as vague", any(s.quality_flags, /vague|specific|detail|general/i)],
       ["no consistency warnings", s.consistency_warnings.length === 0],
+    ],
+  },
+  {
+    // Production bug (Phase 7): the model warned "Score mismatch: Attendance is 1/5
+    // but notes mention forklift". Same input as case 2; checks focus on that bug.
+    name: "Arijit Banerjee",
+    scores: [3, 1, 3],
+    notes: "good with forklift and attendance is also very bad",
+    checks: (s) => [
+      ["extracts: output quality mentioned, positive", mention(s, "output_quality", "positive")],
+      ["extracts: attendance mentioned, negative", mention(s, "attendance", "negative")],
+      ["no consistency warnings (no false 'Score mismatch')", s.consistency_warnings.length === 0],
+      ["no flag mentions a mismatch", !any(s.quality_flags, /mismatch/i)],
     ],
   },
 ];

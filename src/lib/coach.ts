@@ -6,7 +6,7 @@ import { AI_TEMPERATURE, generateStructured, type GeminiClient, type StructuredO
 import {
   AI_UNAVAILABLE_MESSAGE,
   buildCoachMessages,
-  dropRoleRemarks,
+  finalizeCoachSuggestion,
   parseCoachOutput,
   type CoachContext,
   type CoachSuggestion,
@@ -19,17 +19,39 @@ export type CoachOptions = StructuredOptions;
 /** Low temperature: the coach should follow its rules literally, not get creative. */
 export const COACH_TEMPERATURE = AI_TEMPERATURE;
 
+const MENTION_SCHEMA: Schema = {
+  type: Type.OBJECT,
+  properties: {
+    mentioned: { type: Type.BOOLEAN },
+    sentiment: { type: Type.STRING, format: "enum", enum: ["positive", "negative", "neutral"] },
+  },
+  required: ["mentioned", "sentiment"],
+  propertyOrdering: ["mentioned", "sentiment"],
+};
+
 // Gemini structured output: JSON mode + schema. The result is validated again with zod.
+// The model extracts what the notes say per dimension; consistency warnings are
+// computed from that in code (computeConsistencyWarnings), not by the model.
 const COACH_RESPONSE_SCHEMA: Schema = {
   type: Type.OBJECT,
   properties: {
     suggested_comment: { type: Type.STRING, description: "60–120 words, English, addressed to the employee." },
     action_items: { type: Type.ARRAY, items: { type: Type.STRING }, minItems: "1", maxItems: "2" },
-    consistency_warnings: { type: Type.ARRAY, items: { type: Type.STRING } },
+    dimension_mentions: {
+      type: Type.OBJECT,
+      properties: {
+        output_quality: MENTION_SCHEMA,
+        attendance: MENTION_SCHEMA,
+        teamwork: MENTION_SCHEMA,
+      },
+      required: ["output_quality", "attendance", "teamwork"],
+      propertyOrdering: ["output_quality", "attendance", "teamwork"],
+    },
     quality_flags: { type: Type.ARRAY, items: { type: Type.STRING } },
   },
-  required: ["suggested_comment", "action_items", "consistency_warnings", "quality_flags"],
-  propertyOrdering: ["consistency_warnings", "quality_flags", "suggested_comment", "action_items"],
+  required: ["suggested_comment", "action_items", "dimension_mentions", "quality_flags"],
+  // Extract first, then write: the comment is written with the mentions already decided.
+  propertyOrdering: ["dimension_mentions", "quality_flags", "suggested_comment", "action_items"],
 };
 
 /**
@@ -45,7 +67,7 @@ export async function runFeedbackCoach(context: CoachContext, options: CoachOpti
       responseSchema: COACH_RESPONSE_SCHEMA,
       parse: (text) => {
         const parsed = parseCoachOutput(text);
-        return parsed.ok ? { ok: true, value: dropRoleRemarks(parsed.suggestion, context.employee) } : parsed;
+        return parsed.ok ? { ok: true, value: finalizeCoachSuggestion(parsed.output, context) } : parsed;
       },
     },
     options,
