@@ -84,7 +84,7 @@ function ReadySummary({ result, preferredLanguage }: { result: Ready; preferredL
   const [lang, setLang] = useState<Lang>("en");
   const [translations, setTranslations] = useState<Partial<Record<TranslationLang, Summary>>>({});
   const [pending, setPending] = useState<TranslationLang | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<{ lang: TranslationLang; message: string } | null>(null);
 
   async function choose(next: Lang) {
     setError(null);
@@ -104,10 +104,10 @@ function ReadySummary({ result, preferredLanguage }: { result: Ready; preferredL
         setTranslations((current) => ({ ...current, [next]: body.summary }));
         setLang(next);
       } else {
-        setError(body && !body.ok ? body.error : TRANSLATION_UNAVAILABLE_MESSAGE);
+        setError({ lang: next, message: body && !body.ok ? body.error : TRANSLATION_UNAVAILABLE_MESSAGE });
       }
     } catch {
-      setError(TRANSLATION_UNAVAILABLE_MESSAGE);
+      setError({ lang: next, message: TRANSLATION_UNAVAILABLE_MESSAGE });
     } finally {
       setPending(null);
     }
@@ -149,9 +149,14 @@ function ReadySummary({ result, preferredLanguage }: { result: Ready; preferredL
         )}
       </div>
       {error && (
-        <p role="status" className="text-sm text-amber-700">
-          {error}
-        </p>
+        <div className="flex flex-wrap items-center gap-2">
+          <p role="status" className="text-sm text-amber-700">
+            {error.message}
+          </p>
+          <Button variant="outline" size="sm" disabled={pending !== null} onClick={() => void choose(error.lang)}>
+            <RefreshCwIcon aria-hidden /> Try again
+          </Button>
+        </div>
       )}
 
       <div lang={shown} className="space-y-4">

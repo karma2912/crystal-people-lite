@@ -1,6 +1,6 @@
 "use client";
 
-import { LoaderCircleIcon } from "lucide-react";
+import { LoaderCircleIcon, RefreshCwIcon } from "lucide-react";
 import { useState } from "react";
 
 import type { TranslateResponse } from "@/app/api/ai/translate/route";
@@ -25,7 +25,7 @@ export function ReviewComment({
   const [shown, setShown] = useState<TranslationLang | null>(null);
   const [translations, setTranslations] = useState<Partial<Record<TranslationLang, string>>>({});
   const [pending, setPending] = useState<TranslationLang | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<{ lang: TranslationLang; message: string } | null>(null);
 
   async function read(lang: TranslationLang) {
     setError(null);
@@ -45,10 +45,10 @@ export function ReviewComment({
         setTranslations((current) => ({ ...current, [lang]: body.text }));
         setShown(lang);
       } else {
-        setError(body && !body.ok ? body.error : TRANSLATION_UNAVAILABLE_MESSAGE);
+        setError({ lang, message: body && !body.ok ? body.error : TRANSLATION_UNAVAILABLE_MESSAGE });
       }
     } catch {
-      setError(TRANSLATION_UNAVAILABLE_MESSAGE);
+      setError({ lang, message: TRANSLATION_UNAVAILABLE_MESSAGE });
     } finally {
       setPending(null);
     }
@@ -95,9 +95,25 @@ export function ReviewComment({
         )}
       </div>
       {error && (
-        <p role="status" className="text-xs text-amber-700">
-          {error}
-        </p>
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs">
+          <p role="status" className="text-amber-700">
+            {error.message}
+          </p>
+          <button
+            type="button"
+            className={linkClass}
+            disabled={pending !== null}
+            onClick={() => void read(error.lang)}
+            aria-label={`Try the ${error.lang === "hi" ? "Hindi" : "Bengali"} translation again`}
+          >
+            {pending === error.lang ? (
+              <LoaderCircleIcon aria-hidden className="size-3 animate-spin" />
+            ) : (
+              <RefreshCwIcon aria-hidden className="size-3" />
+            )}
+            Try again
+          </button>
+        </div>
       )}
     </div>
   );

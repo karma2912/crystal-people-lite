@@ -1,6 +1,7 @@
 import { ApiError, type GenerateContentParameters } from "@google/genai";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { AI_BUDGET_MS, AI_CALL_TIMEOUT_MS } from "@/lib/ai-structured";
 import { COACH_TEMPERATURE, runFeedbackCoach, type CoachClient } from "@/lib/coach";
 import { AI_UNAVAILABLE_MESSAGE, type CoachContext } from "@/lib/feedback-coach";
 
@@ -197,6 +198,25 @@ describe("runFeedbackCoach", () => {
       const fake = fakeClient({ [PRIMARY]: [boom], [FALLBACK]: [boom] });
       expect(await run(fake.client)).toEqual({ ok: false, error: AI_UNAVAILABLE_MESSAGE });
       expect(fake.models()).toEqual([PRIMARY, FALLBACK]);
+    });
+
+    it("gives the fallback a single attempt: no retry after a timeout", async () => {
+      const fake = fakeClient({ [PRIMARY]: [status(503)], [FALLBACK]: [hang, ok()] });
+      expect(await run(fake.client, { timeoutMs: 20 })).toEqual({ ok: false, error: AI_UNAVAILABLE_MESSAGE });
+      expect(fake.models()).toEqual([PRIMARY, FALLBACK]);
+      // The production log was "flash-lite:503 > 3.6-flash:timeout > 3.6-flash:timeout"; now one fallback attempt.
+      expect(lastLog()).toMatchObject({ path: `${PRIMARY}:503 > ${FALLBACK}:timeout`, calls: 2 });
+    });
+
+    it("gives the fallback a single attempt: no retry after a 5xx", async () => {
+      const fake = fakeClient({ [PRIMARY]: [status(429)], [FALLBACK]: [status(500), ok()] });
+      expect((await run(fake.client)).ok).toBe(false);
+      expect(lastLog().path).toBe(`${PRIMARY}:429 > ${FALLBACK}:500`);
+    });
+
+    it("caps the whole request at about 30 s by default (25 s per call)", () => {
+      expect(AI_BUDGET_MS).toBe(30_000);
+      expect(AI_CALL_TIMEOUT_MS).toBe(25_000);
     });
 
     it("stops within the overall time budget", async () => {

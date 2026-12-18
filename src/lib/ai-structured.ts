@@ -37,8 +37,10 @@ export interface StructuredRequest<T> {
 
 export type StructuredResult<T> = { ok: true; value: T; model: string } | { ok: false };
 
-const TIMEOUT_MS = 25_000;
-const BUDGET_MS = 55_000;
+/** Per call. */
+export const AI_CALL_TIMEOUT_MS = 25_000;
+/** Whole request, across the retry and the fallback: users see a failure within about 30 s. */
+export const AI_BUDGET_MS = 30_000;
 const RETRY_DELAY_MS = 1_000;
 const MIN_ATTEMPT_MS = 2_000;
 
@@ -118,17 +120,18 @@ async function callOnce(
  * One structured (JSON + schema) Gemini call with the app's reliability policy.
  * Never throws. Primary model first; a 429 (quota) or 503 (overloaded) goes
  * straight to the fallback model, which has its own free-tier quota. Other 5xx
- * errors and timeouts get one retry on the same model first. Unusable output or
- * other errors also move on to the fallback. The whole call is time-boxed.
+ * errors and timeouts get one retry on the PRIMARY model only; the fallback gets
+ * a single attempt. Unusable output or other errors also move on to the
+ * fallback. The whole request is capped at AI_BUDGET_MS (about 30 s).
  */
 export async function generateStructured<T>(
   request: StructuredRequest<T>,
   options: StructuredOptions = {},
 ): Promise<StructuredResult<T>> {
   const started = Date.now();
-  const timeoutMs = options.timeoutMs ?? TIMEOUT_MS;
+  const timeoutMs = options.timeoutMs ?? AI_CALL_TIMEOUT_MS;
   const retryDelayMs = options.retryDelayMs ?? RETRY_DELAY_MS;
-  const deadline = started + (options.budgetMs ?? BUDGET_MS);
+  const deadline = started + (options.budgetMs ?? AI_BUDGET_MS);
 
   let client: GeminiClient | null = null;
   let models: string[] = [];
@@ -148,8 +151,10 @@ export async function generateStructured<T>(
   const path: string[] = [];
   let calls = 0;
 
-  for (const model of models) {
-    for (let attempt = 1; attempt <= 2; attempt += 1) {
+  for (const [index, model] of models.entries()) {
+    // One retry on the primary only; the fallback is the last resort, so it gets one attempt.
+    const maxAttempts = index === 0 ? 2 : 1;
+    for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
       const remaining = deadline - Date.now();
       if (remaining < MIN_ATTEMPT_MS) {
         path.push(`${model}:no_time`);
@@ -163,11 +168,11 @@ export async function generateStructured<T>(
       } catch (error) {
         const { kind, label } = classify(error);
         path.push(`${model}:${label}`);
-        if ((kind === "server_error" || kind === "timeout") && attempt === 1) {
+        if ((kind === "server_error" || kind === "timeout") && attempt < maxAttempts) {
           await new Promise((resolve) => setTimeout(resolve, retryDelayMs));
           continue; // one retry on the same model
         }
-        break; // 429, 503, other 4xx, second failure: next model
+        break; // 429, 503, other 4xx, a failed retry, or the fallback failed: next model / give up
       }
       const parsed = request.parse(text);
       if (parsed.ok) {
